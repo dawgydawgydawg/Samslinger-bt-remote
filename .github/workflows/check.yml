@@ -1,0 +1,41 @@
+name: Build check
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Use JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: "zulu"
+          java-version: "21"
+          cache: "gradle"
+
+      - name: Patch
+        run: |
+          git config --global user.name 'github-actions[bot]'
+          git config --global user.email 'github-actions[bot]@users.noreply.github.com'
+          chmod +x ./build.sh ./src/gradlew
+          ./build.sh
+
+      - name: Build debug APK
+        run: |
+          cd src
+          ./gradlew assembleDefaultDebug --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: samslinger-debug-apk
+          path: src/app/build/outputs/apk/default/debug/*.apk

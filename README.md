@@ -1,3 +1,41 @@
+# Samslinger
+
+**Samslinger** is a fork of [jqssun/android-bt-remote](https://github.com/jqssun/android-bt-remote) tuned for **Samsung Tizen TVs**, designed around the 2023 **S90C**. Your Android phone pairs with the TV as a Bluetooth keyboard/mouse and works as a full Samsung-style remote. The TV needs no companion app.
+
+## What's different on Samsung
+
+Tizen ignores most of the Android TV HID codes the upstream app sends (Menu Up/Down/Left/Right/Pick, AC Home, AC Back). It does honour a fixed keyboard mapping [documented by Samsung](https://developer.samsung.com/smarttv/develop/faq/user-interaction.html). With **Samsung TV mode** on (the default, in Settings › Remote), Samslinger sends:
+
+| Remote button | Sent as | TV action |
+|---|---|---|
+| D-pad / OK | Arrow keys / Enter | Navigate / select |
+| Back | Esc | Return (hold to leave an app on recent firmware) |
+| Home | F5 | Home / Smart Hub |
+| Source | F6 | Source list |
+| Channel list | F7 | Channel list |
+| Mute / Vol- / Vol+ | F8 / F9 / F10 | Volume |
+| Ch- / Ch+ | F11 / F12 | Channel |
+| Settings | Windows key | TV settings |
+| 0-9 | Number keys | Channel number |
+| A / B / C / D | F1–F4 | Colour keys (see note) |
+| Play/Pause, Rewind, Forward… | HID consumer media keys | Media apps |
+
+The same mapping applies everywhere the app sends keys: the remote screen, the notification buttons, the home-screen widget and the phone's volume buttons.
+
+Other changes:
+- A remote layout modelled on the Samsung Smart Remote: Power / Source / Settings / 123 / More on top, volume and channel rockers, Back / Home / Mute / Channel list / Play-Pause in the middle, and media keys at the bottom.
+- Automatic reconnect with backoff when the TV drops the link, and acceptance of connections the TV opens itself (for example when it wakes up).
+- The app advertises itself as a keyboard + pointer combo device, and opens on the D-pad instead of the touchpad. The TV only shows a pointer in its Internet app.
+- Samsung pairing tips on the pairing screen: Settings › All Settings › Connection › External Device Manager › Input Device Manager › Bluetooth Device List.
+
+**Known limits:** Bluetooth HID cannot power the TV on from standby, because the TV's Bluetooth sleeps. Samsung's manuals disagree by year on F1–F4 (colour keys on most models, other functions on some 2023 and later ones), so test those buttons on your TV. Media keys depend on the app that is playing.
+
+Turn Samsung TV mode off to get the upstream behaviour for other devices.
+
+The Samsung changes live in [`patches/0004-samsung-tizen.patch`](patches/0004-samsung-tizen.patch). The app name and package ID (`io.github.samslinger.remote`) are set in [`build.sh`](build.sh).
+
+---
+
 # Bluetooth HID Remote for Android
 
 [![Stars](https://img.shields.io/github/stars/jqssun/android-bt-remote?label=stars&logo=GitHub)](https://github.com/jqssun/android-bt-remote)
