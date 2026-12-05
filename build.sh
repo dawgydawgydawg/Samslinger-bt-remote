@@ -14,6 +14,7 @@ sed -i "s|versionCode = [0-9]\+|versionCode = $VERSION_CODE|" app/build.gradle.k
 sed -i 's|versionName = "[^"]*"|versionName = "'"$VERSION_NAME"'"|' app/build.gradle.kts
 sed -i 's|Android TV|Samsung TV|' app/src/main/res/values*/strings.xml
 sed -i 's|<string name="app_name">[^<]*</string>|<string name="app_name">Samslinger</string>|' app/src/main/res/values*/strings.xml
+sed -i 's|<color name="ic_launcher_background">[^<]*</color>|<color name="ic_launcher_background">#FF7A4AE3</color>|' app/src/main/res/values/colors.xml
 sed -i 's|const val SOURCE_CODE_LINK = "[^"]*"|const val SOURCE_CODE_LINK = "https://github.com/dawgydawgydawg/Samslinger-bt-remote"|' app/src/main/java/com/atharok/btremote/common/utils/Constants.kt
 sed -i 's|const val WEB_SITE_LINK = "[^"]*"|const val WEB_SITE_LINK = "https://github.com/dawgydawgydawg/Samslinger-bt-remote"|' app/src/main/java/com/atharok/btremote/common/utils/Constants.kt
 

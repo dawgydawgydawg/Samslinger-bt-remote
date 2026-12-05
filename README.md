@@ -32,7 +32,7 @@ Other changes:
 
 Turn Samsung TV mode off to get the upstream behaviour for other devices.
 
-The Samsung changes live in [`patches/0004-samsung-tizen.patch`](patches/0004-samsung-tizen.patch). The app name and package ID (`io.github.dawgydawgydawg.samslinger`) are set in [`build.sh`](build.sh).
+The Samsung changes live in [`patches/0004-samsung-tizen.patch`](patches/0004-samsung-tizen.patch). The app name and package ID (`io.github.dawgydawgydawg.samslinger`) are set in [`build.sh`](build.sh). The icon is drawn by [`icon/make_icon.py`](icon/make_icon.py), which writes the launcher, notification and splash drawables in [`res`](res) and the store images.
 
 ---
 
