@@ -1,0 +1,609 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 4 Dec 2026 23:55:47 -0500
+Subject: [PATCH] diagnostic log
+
+
+diff --git a/app/src/main/java/com/atharok/btremote/common/injections/Modules.kt b/app/src/main/java/com/atharok/btremote/common/injections/Modules.kt
+index 98cc49f..289b62e 100644
+--- a/app/src/main/java/com/atharok/btremote/common/injections/Modules.kt
++++ b/app/src/main/java/com/atharok/btremote/common/injections/Modules.kt
+@@ -13,6 +13,7 @@ import android.content.Context
+ import android.hardware.SensorManager
+ import android.hardware.display.DisplayManager
+ import com.atharok.btremote.R
++import com.atharok.btremote.common.utils.DiagnosticLog
+ import com.atharok.btremote.common.utils.bluetoothHidDescriptor
+ import com.atharok.btremote.data.bluetooth.BluetoothHidCore
+ import com.atharok.btremote.data.bluetooth.BluetoothLocalData
+@@ -314,6 +315,12 @@ private val dataModule: Module = module {
+                     .distinctUntilChanged()
+                     .collect { core.useSamsungTizenMode = it }
+             }
++            // Diagnostic logging follows its setting (off by default).
++            CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
++                settingsDataStore.diagnosticLoggingFlow
++                    .distinctUntilChanged()
++                    .collect { DiagnosticLog.setLogging(it) }
++            }
+         }
+     }
+ 
+diff --git a/app/src/main/java/com/atharok/btremote/common/utils/DiagnosticLog.kt b/app/src/main/java/com/atharok/btremote/common/utils/DiagnosticLog.kt
+new file mode 100644
+index 0000000..e6c9c57
+--- /dev/null
++++ b/app/src/main/java/com/atharok/btremote/common/utils/DiagnosticLog.kt
+@@ -0,0 +1,111 @@
++package com.atharok.btremote.common.utils
++
++import android.os.Build
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.StateFlow
++import java.text.SimpleDateFormat
++import java.util.Date
++import java.util.Locale
++
++/**
++ * Optional troubleshooting log. Nothing is recorded unless the user turns it on in the settings.
++ *
++ * Entries are kept in memory only: they are never written to storage, never sent anywhere by
++ * the app, and are erased when logging is turned off or the app process ends. The user shares
++ * them explicitly from the settings screen.
++ *
++ * Typed text is never recorded. Keyboard reports are only named when they are remote-style keys
++ * (arrows, Enter, Esc, F1-F12); every other key is logged without its value.
++ */
++object DiagnosticLog {
++
++    private const val MAX_ENTRIES = 1000
++
++    private val entries = ArrayDeque<String>()
++    private val timeFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
++
++    @Volatile
++    var enabled: Boolean = false
++        private set
++
++    private val _entryCount = MutableStateFlow(0)
++    val entryCount: StateFlow<Int> = _entryCount
++
++    /** Turns logging on or off. Both directions start from an empty log. */
++    fun setLogging(on: Boolean) {
++        synchronized(entries) {
++            if (on == enabled) return
++            enabled = on
++            entries.clear()
++            _entryCount.value = 0
++        }
++        if (on) log("log") { "diagnostic logging turned on" }
++    }
++
++    fun log(tag: String, message: () -> String) {
++        if (!enabled) return
++        val text = message()
++        synchronized(entries) {
++            if (!enabled) return
++            if (entries.size >= MAX_ENTRIES) entries.removeFirst()
++            entries.addLast("${timeFormat.format(Date())} $tag: $text")
++            _entryCount.value = entries.size
++        }
++    }
++
++    /** The text the user shares: a short header about the app and phone, then the entries. */
++    fun buildReport(appVersion: String, packageName: String, samsungTvMode: Boolean): String {
++        val lines = synchronized(entries) { entries.toList() }
++        return buildString {
++            appendLine("Samslinger diagnostic log")
++            appendLine("App: $packageName $appVersion")
++            appendLine("Phone: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
++            appendLine("Samsung TV mode: ${if (samsungTvMode) "on" else "off"}")
++            appendLine("Entries: ${lines.size} (newest last, typed text is not recorded)")
++            appendLine("----")
++            lines.forEach { appendLine(it) }
++        }
++    }
++
++    // ---- Helpers to describe events without leaking private data ----
++
++    /** Keeps only the last two bytes of a Bluetooth address. */
++    fun maskAddress(address: String?): String {
++        if (address == null || address.length < 5) return "none"
++        return "XX:XX:XX:XX:" + address.takeLast(5)
++    }
++
++    fun describeConsumerReport(bytes: ByteArray): String {
++        if (bytes.all { it == 0.toByte() }) return "remote release"
++        if (bytes.size < 2) return "remote report (${bytes.size} bytes)"
++        val usage = (bytes[0].toInt() and 0xFF) or ((bytes[1].toInt() and 0xFF) shl 8)
++        return "remote usage 0x" + usage.toString(16).uppercase(Locale.US).padStart(4, '0')
++    }
++
++    fun describeKeyboardReport(bytes: ByteArray): String {
++        if (bytes.all { it == 0.toByte() }) return "keyboard release"
++        if (bytes.size < 2) return "keyboard report (${bytes.size} bytes)"
++        val modifier = bytes[0].toInt() and 0xFF
++        val key = bytes[1].toInt() and 0xFF
++        if (key == 0x00) {
++            // e.g. the Windows key, which Samsung TVs use for Settings
++            return "keyboard modifier 0x" + modifier.toString(16).uppercase(Locale.US).padStart(2, '0')
++        }
++        val name = when (key) {
++            0x28 -> "Enter"
++            0x29 -> "Esc"
++            in 0x3A..0x45 -> "F${key - 0x39}"
++            0x4F -> "Right"
++            0x50 -> "Left"
++            0x51 -> "Down"
++            0x52 -> "Up"
++            else -> return "keyboard key (not recorded)"
++        }
++        val modifierText = if (modifier != 0) {
++            " modifier 0x" + modifier.toString(16).uppercase(Locale.US).padStart(2, '0')
++        } else {
++            ""
++        }
++        return "keyboard $name$modifierText"
++    }
++}
+diff --git a/app/src/main/java/com/atharok/btremote/data/bluetooth/BluetoothHidCore.kt b/app/src/main/java/com/atharok/btremote/data/bluetooth/BluetoothHidCore.kt
+index f2281fa..4e15eb2 100644
+--- a/app/src/main/java/com/atharok/btremote/data/bluetooth/BluetoothHidCore.kt
++++ b/app/src/main/java/com/atharok/btremote/data/bluetooth/BluetoothHidCore.kt
+@@ -12,7 +12,9 @@ import android.os.Looper
+ import androidx.annotation.RequiresPermission
+ import com.atharok.btremote.common.utils.DELAY_BETWEEN_KEY_PRESSES_IN_MILLIS
+ import com.atharok.btremote.common.utils.DEFAULT_USE_SAMSUNG_TIZEN_MODE
++import com.atharok.btremote.common.utils.DiagnosticLog
+ import com.atharok.btremote.common.utils.KEYBOARD_REPORT_ID
++import com.atharok.btremote.common.utils.MOUSE_REPORT_ID
+ import com.atharok.btremote.common.utils.REMOTE_REPORT_ID
+ import com.atharok.btremote.common.utils.REMOTE_INPUT_NONE
+ import com.atharok.btremote.common.utils.checkBluetoothConnectPermission
+@@ -66,14 +68,19 @@ class BluetoothHidCore(
+         if (address != null && !isUserDisconnecting &&
+             _deviceHidConnectionState.value.state == BluetoothHidDevice.STATE_DISCONNECTED) {
+             reconnectAttempt++
++            DiagnosticLog.log("reconnect") { "attempt $reconnectAttempt of ${RECONNECT_DELAYS_MILLIS.size}" }
+             connectDevice(address)
+         }
+     }
+ 
+     private fun scheduleReconnect() {
+-        if (reconnectAttempt >= RECONNECT_DELAYS_MILLIS.size) return
++        if (reconnectAttempt >= RECONNECT_DELAYS_MILLIS.size) {
++            DiagnosticLog.log("reconnect") { "gave up after $reconnectAttempt attempts" }
++            return
++        }
+         reconnectHandler.removeCallbacks(reconnectRunnable)
+         reconnectHandler.postDelayed(reconnectRunnable, RECONNECT_DELAYS_MILLIS[reconnectAttempt])
++        DiagnosticLog.log("reconnect") { "next attempt in ${RECONNECT_DELAYS_MILLIS[reconnectAttempt]} ms" }
+     }
+ 
+     private fun cancelReconnect() {
+@@ -85,10 +92,15 @@ class BluetoothHidCore(
+ 
+     fun startBluetoothHidProfile(autoConnectDeviceAddress: String) {
+         this.autoConnectDeviceAddress = autoConnectDeviceAddress
++        DiagnosticLog.log("hid") {
++            "starting HID profile, adapter ${if (adapter == null) "missing" else "present"}, " +
++                    "auto-connect ${DiagnosticLog.maskAddress(autoConnectDeviceAddress)}"
++        }
+         adapter?.getProfileProxy(context, serviceListener, BluetoothProfile.HID_DEVICE)
+     }
+ 
+     fun stopBluetoothHidProfile() {
++        DiagnosticLog.log("hid") { "stopping HID profile" }
+         isUserDisconnecting = true
+         cancelReconnect()
+         lastConnectedDeviceAddress = null
+@@ -112,14 +124,20 @@ class BluetoothHidCore(
+                 bluetoothHidDevice = bluetoothProfile as? BluetoothHidDevice?
+                 bluetoothHidDevice?.let { hidDevice ->
+                     if (checkBluetoothConnectPermission(context)) {
+-                        _isBluetoothHidProfileRegistered.value = hidDevice.registerApp(hidSettings, null, null, Runnable::run, callback)
++                        val accepted = hidDevice.registerApp(hidSettings, null, null, Runnable::run, callback)
++                        _isBluetoothHidProfileRegistered.value = accepted
++                        DiagnosticLog.log("hid") { "HID service connected, register request accepted: $accepted" }
++                    } else {
++                        DiagnosticLog.log("hid") { "HID service connected, but the Bluetooth permission is missing" }
+                     }
+                 }
+             }
+             _isBluetoothServiceRunning.value = true
+         }
+ 
+-        override fun onServiceDisconnected(i: Int) {}
++        override fun onServiceDisconnected(i: Int) {
++            DiagnosticLog.log("hid") { "HID service disconnected (profile $i)" }
++        }
+     }
+ 
+     // ---- BluetoothHidDevice.Callback implementation ----
+@@ -129,6 +147,9 @@ class BluetoothHidCore(
+         override fun onAppStatusChanged(pluggedDevice: BluetoothDevice?, registered: Boolean) {
+             super.onAppStatusChanged(pluggedDevice, registered)
+             _isBluetoothHidProfileRegistered.value = registered
++            DiagnosticLog.log("hid") {
++                "app registered: $registered, host already plugged: ${DiagnosticLog.maskAddress(pluggedDevice?.address)}"
++            }
+             if(registered && isMacAddress(autoConnectDeviceAddress)) {
+                 connectDevice(autoConnectDeviceAddress)
+             }
+@@ -137,6 +158,9 @@ class BluetoothHidCore(
+         override fun onConnectionStateChanged(device: BluetoothDevice?, state: Int) {
+             super.onConnectionStateChanged(device, state)
+             if (checkBluetoothConnectPermission(context)) {
++                DiagnosticLog.log("link") {
++                    "${connectionStateName(state)}: \"${device?.name ?: ""}\" ${DiagnosticLog.maskAddress(device?.address)}"
++                }
+                 when (state) {
+                     BluetoothHidDevice.STATE_CONNECTED -> {
+                         // The TV may open the connection itself (e.g. when it wakes up):
+@@ -159,8 +183,40 @@ class BluetoothHidCore(
+                 }
+                 lastConnectionState = state
+                 _deviceHidConnectionState.value = DeviceHidConnectionState(state, device?.name ?: "")
++            } else {
++                DiagnosticLog.log("link") { "${connectionStateName(state)}, but the Bluetooth permission is missing" }
+             }
+         }
++
++        // The callbacks below only record what the TV asks for; behaviour is unchanged.
++
++        override fun onSetProtocol(device: BluetoothDevice?, protocol: Byte) {
++            super.onSetProtocol(device, protocol)
++            DiagnosticLog.log("host") { "set protocol $protocol" }
++        }
++
++        override fun onGetReport(device: BluetoothDevice?, type: Byte, id: Byte, bufferSize: Int) {
++            super.onGetReport(device, type, id, bufferSize)
++            DiagnosticLog.log("host") { "get report type $type id $id" }
++        }
++
++        override fun onSetReport(device: BluetoothDevice?, type: Byte, id: Byte, data: ByteArray?) {
++            super.onSetReport(device, type, id, data)
++            DiagnosticLog.log("host") { "set report type $type id $id (${data?.size ?: 0} bytes)" }
++        }
++
++        override fun onVirtualCableUnplug(device: BluetoothDevice?) {
++            super.onVirtualCableUnplug(device)
++            DiagnosticLog.log("host") { "virtual cable unplugged (the TV removed the pairing)" }
++        }
++    }
++
++    private fun connectionStateName(state: Int): String = when (state) {
++        BluetoothHidDevice.STATE_CONNECTED -> "connected"
++        BluetoothHidDevice.STATE_CONNECTING -> "connecting"
++        BluetoothHidDevice.STATE_DISCONNECTING -> "disconnecting"
++        BluetoothHidDevice.STATE_DISCONNECTED -> "disconnected"
++        else -> "state $state"
+     }
+ 
+     // ---- Device Connection ----
+@@ -171,13 +227,19 @@ class BluetoothHidCore(
+         isUserDisconnecting = false
+         if (checkBluetoothConnectPermission(context)) {
+             bluetoothHidDevice?.let {
+-                return connectDevice(it, deviceAddress)
++                val accepted = connectDevice(it, deviceAddress)
++                DiagnosticLog.log("link") {
++                    "connect to ${DiagnosticLog.maskAddress(deviceAddress)} requested, accepted: $accepted"
++                }
++                return accepted
+             }
+         }
++        DiagnosticLog.log("link") { "connect requested, but the HID profile or the Bluetooth permission is missing" }
+         return false
+     }
+ 
+     fun disconnectDevice(): Boolean {
++        DiagnosticLog.log("link") { "disconnect requested by the user" }
+         isUserDisconnecting = true
+         cancelReconnect()
+         lastConnectedDeviceAddress = null
+@@ -237,19 +299,19 @@ class BluetoothHidCore(
+             if (SamsungTizenKeyMapper.isRelease(bytes)) {
+                 if (isTranslatedKeyPressed) {
+                     isTranslatedKeyPressed = false
+-                    return sendRawReport(KEYBOARD_REPORT_ID, REMOTE_INPUT_NONE)
++                    return sendRawReport(KEYBOARD_REPORT_ID, REMOTE_INPUT_NONE, translatedFrom = bytes)
+                 }
+             } else {
+                 SamsungTizenKeyMapper.toKeyboardReport(bytes)?.let { keyboardReport ->
+                     isTranslatedKeyPressed = true
+-                    return sendRawReport(KEYBOARD_REPORT_ID, keyboardReport)
++                    return sendRawReport(KEYBOARD_REPORT_ID, keyboardReport, translatedFrom = bytes)
+                 }
+             }
+         }
+         return sendRawReport(id, bytes)
+     }
+ 
+-    private fun sendRawReport(id: Int, bytes: ByteArray): Boolean {
++    private fun sendRawReport(id: Int, bytes: ByteArray, translatedFrom: ByteArray? = null): Boolean {
+         var success = false
+         bluetoothDevice?.let { device ->
+             bluetoothHidDevice?.let { hidDevice ->
+@@ -258,6 +320,22 @@ class BluetoothHidCore(
+                 }
+             }
+         }
++        // Pointer movement is left out: it would flood the log.
++        if (DiagnosticLog.enabled && id != MOUSE_REPORT_ID) {
++            val what = when (id) {
++                KEYBOARD_REPORT_ID -> DiagnosticLog.describeKeyboardReport(bytes)
++                REMOTE_REPORT_ID -> DiagnosticLog.describeConsumerReport(bytes)
++                else -> "report id $id (${bytes.size} bytes)"
++            }
++            val origin = translatedFrom?.let { DiagnosticLog.describeConsumerReport(it) + " -> " } ?: ""
++            val result = when {
++                success -> "sent"
++                bluetoothDevice == null -> "NOT sent, no TV connected"
++                bluetoothHidDevice == null -> "NOT sent, HID profile not running"
++                else -> "NOT sent, refused by the phone's Bluetooth"
++            }
++            DiagnosticLog.log("send") { "$origin$what: $result" }
++        }
+         return success
+     }
+ 
+@@ -287,6 +365,9 @@ class BluetoothHidCore(
+                 }
+             }
+         }
++        DiagnosticLog.log("send") {
++            "typed text, ${text.length} characters (content not recorded): ${if (success) "sent" else "NOT sent"}"
++        }
+         return success
+     }
+ 
+diff --git a/app/src/main/java/com/atharok/btremote/data/dataStore/SettingsDataStore.kt b/app/src/main/java/com/atharok/btremote/data/dataStore/SettingsDataStore.kt
+index e174a39..bc5602a 100644
+--- a/app/src/main/java/com/atharok/btremote/data/dataStore/SettingsDataStore.kt
++++ b/app/src/main/java/com/atharok/btremote/data/dataStore/SettingsDataStore.kt
+@@ -65,6 +65,7 @@ class SettingsDataStore(private val context: Context) {
+         private const val AUTO_CONNECT_DEVICE_ADDRESS_KEY = "auto_connect_device_address_key"
+         private const val SHOW_REMOTE_BUTTONS_IN_NOTIFICATION_KEY = "show_remote_buttons_in_notification_key"
+         private const val HIDE_BLUETOOTH_ACTIVATION_BUTTON_KEY = "hide_bluetooth_activation_button_key"
++        private const val DIAGNOSTIC_LOGGING_KEY = "diagnostic_logging_key"
+     }
+ 
+     private val themeKey = stringPreferencesKey(THEME_KEY)
+@@ -90,6 +91,7 @@ class SettingsDataStore(private val context: Context) {
+     private val autoConnectDeviceAddressKey = stringPreferencesKey(AUTO_CONNECT_DEVICE_ADDRESS_KEY)
+     private val showRemoteButtonsInNotificationKey = booleanPreferencesKey(SHOW_REMOTE_BUTTONS_IN_NOTIFICATION_KEY)
+     private val hideBluetoothActivationButtonKey = booleanPreferencesKey(HIDE_BLUETOOTH_ACTIVATION_BUTTON_KEY)
++    private val diagnosticLoggingKey = booleanPreferencesKey(DIAGNOSTIC_LOGGING_KEY)
+ 
+     private fun Flow<Preferences>.catchException(): Flow<Preferences> = this.catch {
+         if (it is IOException) {
+@@ -343,4 +345,19 @@ class SettingsDataStore(private val context: Context) {
+             it[hideBluetoothActivationButtonKey] = hide
+         }
+     }
++
++    // Off unless the user turns it on (see DiagnosticLog)
++    val diagnosticLoggingFlow: Flow<Boolean> by lazy {
++        context.dataStore.data
++            .catchException()
++            .map { preferences ->
++                preferences[diagnosticLoggingKey] == true
++            }
++    }
++
++    suspend fun saveDiagnosticLogging(enabled: Boolean) {
++        context.dataStore.edit {
++            it[diagnosticLoggingKey] = enabled
++        }
++    }
+ }
+\ No newline at end of file
+diff --git a/app/src/main/java/com/atharok/btremote/data/repositories/DataStoreRepositoryImpl.kt b/app/src/main/java/com/atharok/btremote/data/repositories/DataStoreRepositoryImpl.kt
+index 91ec3bd..59dbe2b 100644
+--- a/app/src/main/java/com/atharok/btremote/data/repositories/DataStoreRepositoryImpl.kt
++++ b/app/src/main/java/com/atharok/btremote/data/repositories/DataStoreRepositoryImpl.kt
+@@ -121,4 +121,9 @@ class DataStoreRepositoryImpl(
+     override suspend fun saveHideBluetoothActivationButton(hide: Boolean) {
+         settingsDataStore.saveHideBluetoothActivationButton(hide)
+     }
++
++    override fun diagnosticLogging(): Flow<Boolean> = settingsDataStore.diagnosticLoggingFlow
++    override suspend fun saveDiagnosticLogging(enabled: Boolean) {
++        settingsDataStore.saveDiagnosticLogging(enabled)
++    }
+ }
+\ No newline at end of file
+diff --git a/app/src/main/java/com/atharok/btremote/domain/repositories/DataStoreRepository.kt b/app/src/main/java/com/atharok/btremote/domain/repositories/DataStoreRepository.kt
+index 2ec9424..95eaf1e 100644
+--- a/app/src/main/java/com/atharok/btremote/domain/repositories/DataStoreRepository.kt
++++ b/app/src/main/java/com/atharok/btremote/domain/repositories/DataStoreRepository.kt
+@@ -69,4 +69,7 @@ interface DataStoreRepository {
+ 
+     fun hideBluetoothActivationButton(): Flow<Boolean>
+     suspend fun saveHideBluetoothActivationButton(hide: Boolean)
++
++    fun diagnosticLogging(): Flow<Boolean>
++    suspend fun saveDiagnosticLogging(enabled: Boolean)
+ }
+\ No newline at end of file
+diff --git a/app/src/main/java/com/atharok/btremote/domain/usecases/SettingsUseCase.kt b/app/src/main/java/com/atharok/btremote/domain/usecases/SettingsUseCase.kt
+index 656f3ad..f9bf736 100644
+--- a/app/src/main/java/com/atharok/btremote/domain/usecases/SettingsUseCase.kt
++++ b/app/src/main/java/com/atharok/btremote/domain/usecases/SettingsUseCase.kt
+@@ -108,4 +108,9 @@ class SettingsUseCase(private val dataStoreRepository: DataStoreRepository) {
+     suspend fun saveHideBluetoothActivationButton(hide: Boolean) {
+         dataStoreRepository.saveHideBluetoothActivationButton(hide)
+     }
++
++    fun diagnosticLogging(): Flow<Boolean> = dataStoreRepository.diagnosticLogging()
++    suspend fun saveDiagnosticLogging(enabled: Boolean) {
++        dataStoreRepository.saveDiagnosticLogging(enabled)
++    }
+ }
+\ No newline at end of file
+diff --git a/app/src/main/java/com/atharok/btremote/presentation/viewmodel/SettingsViewModel.kt b/app/src/main/java/com/atharok/btremote/presentation/viewmodel/SettingsViewModel.kt
+index 661d8d5..9083e71 100644
+--- a/app/src/main/java/com/atharok/btremote/presentation/viewmodel/SettingsViewModel.kt
++++ b/app/src/main/java/com/atharok/btremote/presentation/viewmodel/SettingsViewModel.kt
+@@ -111,4 +111,9 @@ class SettingsViewModel(
+     fun saveHideBluetoothActivationButton(hide: Boolean) = viewModelScope.launch {
+         useCase.saveHideBluetoothActivationButton(hide)
+     }
++
++    val diagnosticLoggingFlow: Flow<Boolean> get() = useCase.diagnosticLogging()
++    fun saveDiagnosticLogging(enabled: Boolean) = viewModelScope.launch {
++        useCase.saveDiagnosticLogging(enabled)
++    }
+ }
+\ No newline at end of file
+diff --git a/app/src/main/java/com/atharok/btremote/ui/screens/SettingsScreen.kt b/app/src/main/java/com/atharok/btremote/ui/screens/SettingsScreen.kt
+index 9f0d612..77885d9 100644
+--- a/app/src/main/java/com/atharok/btremote/ui/screens/SettingsScreen.kt
++++ b/app/src/main/java/com/atharok/btremote/ui/screens/SettingsScreen.kt
+@@ -1,5 +1,6 @@
+ package com.atharok.btremote.ui.screens
+ 
++import android.content.ActivityNotFoundException
+ import android.content.Context
+ import android.content.Intent
+ import android.net.Uri
+@@ -45,6 +46,7 @@ import com.atharok.btremote.R
+ import com.atharok.btremote.common.extensions.getAppVersion
+ import com.atharok.btremote.common.extensions.round
+ import com.atharok.btremote.common.utils.AppIcons
++import com.atharok.btremote.common.utils.DiagnosticLog
+ import com.atharok.btremote.common.utils.SOURCE_CODE_LINK
+ import com.atharok.btremote.common.utils.WEB_SITE_LINK
+ import com.atharok.btremote.common.utils.isDynamicColorsAvailable
+@@ -82,6 +84,10 @@ fun SettingsScreen(
+     val showRemoteButtonsInNotification: Boolean by settingsViewModel.showRemoteButtonsInNotificationFlow.collectAsStateWithLifecycle(initialValue = false)
+     val hideBluetoothActivationButton: Boolean by settingsViewModel.hideBluetoothActivationButtonFlow.collectAsStateWithLifecycle(initialValue = false)
+ 
++    // Troubleshooting
++    val diagnosticLogging: Boolean by settingsViewModel.diagnosticLoggingFlow.collectAsStateWithLifecycle(initialValue = false)
++    val diagnosticLogEntryCount: Int by DiagnosticLog.entryCount.collectAsStateWithLifecycle()
++
+     AppScaffold(
+         title = stringResource(id = R.string.settings),
+         modifier = modifier,
+@@ -483,6 +489,75 @@ fun SettingsScreen(
+                     .padding(vertical = verticalPadding)
+             )
+ 
++            // ---- Troubleshooting ----
++
++            SettingsTitle(
++                text = stringResource(id = R.string.troubleshooting),
++                icon = AppIcons.Info,
++                iconDescription = stringResource(id = R.string.troubleshooting),
++                modifier = Modifier
++                    .fillMaxWidth()
++                    .padding(
++                        horizontal = horizontalPadding,
++                        vertical = verticalPadding
++                    )
++            )
++
++            SettingsSwitch(
++                primaryText = stringResource(id = R.string.diagnostic_logging_title),
++                secondaryText = stringResource(id = R.string.diagnostic_logging_summary),
++                checked = diagnosticLogging,
++                onCheckedChange = { settingsViewModel.saveDiagnosticLogging(it) },
++                modifier = Modifier
++                    .fillMaxWidth()
++                    .padding(
++                        horizontal = horizontalPadding,
++                        vertical = verticalPadding
++                    )
++            )
++
++            if (diagnosticLogging) {
++                Column(
++                    modifier = Modifier
++                        .clickable {
++                            shareDiagnosticLog(context, remoteSettings.useSamsungTizenMode)
++                        }
++                        .fillMaxWidth()
++                        .padding(
++                            horizontal = horizontalPadding,
++                            vertical = verticalPadding
++                        ),
++                    verticalArrangement = Arrangement.spacedBy(dimensionResource(id = R.dimen.padding_min))
++                ) {
++                    TextNormal(text = stringResource(id = R.string.diagnostic_log_share))
++                    TextNormalSecondary(
++                        text = stringResource(id = R.string.diagnostic_log_share_summary, diagnosticLogEntryCount)
++                    )
++                }
++            }
++
++            Column(
++                modifier = Modifier
++                    .clickable {
++                        uriHandler.openUri("$SOURCE_CODE_LINK/issues")
++                    }
++                    .fillMaxWidth()
++                    .padding(
++                        horizontal = horizontalPadding,
++                        vertical = verticalPadding
++                    ),
++                verticalArrangement = Arrangement.spacedBy(dimensionResource(id = R.dimen.padding_min))
++            ) {
++                TextNormal(text = stringResource(id = R.string.report_problem))
++                TextNormalSecondary(text = stringResource(id = R.string.report_problem_summary))
++            }
++
++            HorizontalDivider(
++                modifier = Modifier
++                    .fillMaxWidth()
++                    .padding(vertical = verticalPadding)
++            )
++
+             // ---- About ----
+ 
+             SettingsTitle(
+@@ -684,6 +759,25 @@ private fun <T> StatelessSettingsListDialog(
+     }
+ }
+ 
++/** Hands the diagnostic log to the Android share sheet; the app itself sends nothing. */
++private fun shareDiagnosticLog(context: Context, useSamsungTizenMode: Boolean) {
++    val report = DiagnosticLog.buildReport(
++        appVersion = context.getAppVersion(),
++        packageName = context.packageName,
++        samsungTvMode = useSamsungTizenMode
++    )
++    val intent = Intent(Intent.ACTION_SEND).apply {
++        type = "text/plain"
++        putExtra(Intent.EXTRA_SUBJECT, "Samslinger diagnostic log")
++        putExtra(Intent.EXTRA_TEXT, report)
++    }
++    try {
++        context.startActivity(Intent.createChooser(intent, null))
++    } catch (_: ActivityNotFoundException) {
++        // No app on the phone can receive text; nothing to do.
++    }
++}
++
+ @Composable
+ private fun SettingsSwitch(
+     primaryText: String,
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 6496252..d3a10f5 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -147,6 +147,13 @@
+     <string name="advanced_options">Advanced Options</string>
+     <string name="show_remote_buttons_in_notification">Show remote buttons in notification</string>
+     <string name="hide_bluetooth_activation_button">Hide Bluetooth activation button at app startup</string>
++    <string name="troubleshooting">Troubleshooting</string>
++    <string name="diagnostic_logging_title">Diagnostic logging</string>
++    <string name="diagnostic_logging_summary">Records connection events and remote button presses so you can send them with a problem report. Typed text is never recorded. The log is kept in memory only and is erased when you turn this off.</string>
++    <string name="diagnostic_log_share">Share log</string>
++    <string name="diagnostic_log_share_summary">%1$d entries recorded. Reproduce the problem, then tap here to send the log.</string>
++    <string name="report_problem">Report a problem</string>
++    <string name="report_problem_summary">Opens the issue tracker in your browser</string>
+     <string name="about">About</string>
+     <string name="language">Language</string>
+     <string name="third_party_library">Third-party libraries</string>

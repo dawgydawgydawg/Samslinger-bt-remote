@@ -57,6 +57,17 @@ The phone needs Android 9 or later with Bluetooth.
 
 Samsung TV mode is on by default. It can be turned off under Settings › Remote, which gives the behaviour of the app Samslinger is forked from.
 
+## Reporting a problem
+
+If something does not work on your TV, the app can record what happens so you can send it along:
+
+1. In the app, open Settings › Troubleshooting and turn on **Diagnostic logging**. It is off by default.
+2. Repeat the thing that fails: pair, connect, press the buttons that do nothing.
+3. Go back to Settings › Troubleshooting and tap **Share log**. Android's share sheet opens, so you choose where the text goes.
+4. Tap **Report a problem**, or [open an issue](https://github.com/dawgydawgydawg/Samslinger-bt-remote/issues) yourself, and paste the log with your TV model and year.
+
+The log holds connection events and the remote buttons pressed, plus the app version, phone model and Android version. Typed text is never recorded, and Bluetooth addresses are cut down to their last two bytes. It is kept in memory only, the app sends nothing on its own (it has no internet permission), and the log is erased when you turn logging off or the app closes.
+
 ## Getting it
 
 There is no stable release yet. Every run of the [build check](https://github.com/dawgydawgydawg/Samslinger-bt-remote/actions/workflows/check.yml) attaches a debug APK named `samslinger-debug-apk` (you need to be signed in to GitHub to download it).
@@ -72,7 +83,7 @@ cd src
 ./gradlew assembleDefaultDebug
 ```
 
-The Samsung work is in [`patches/0004-samsung-tizen.patch`](patches/0004-samsung-tizen.patch). The icon is drawn by [`icon/make_icon.py`](icon/make_icon.py), which writes the launcher, notification and splash drawables in [`res`](res) and the store images.
+The Samsung work is in [`patches/0004-samsung-tizen.patch`](patches/0004-samsung-tizen.patch). The diagnostic log is [`patches/0005-diagnostic-log.patch`](patches/0005-diagnostic-log.patch). The icon is drawn by [`icon/make_icon.py`](icon/make_icon.py), which writes the launcher, notification and splash drawables in [`res`](res) and the store images.
 
 ## Credits
 

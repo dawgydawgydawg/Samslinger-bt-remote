@@ -8,6 +8,7 @@ Features:
 - Automatic reconnect when the TV drops the Bluetooth link
 - Keyboard, touchpad, notification controls and a home-screen widget
 - Samsung TV mode can be turned off to use the app with other Bluetooth hosts
+- Optional diagnostic log, off by default, that you can share with a problem report. Typed text is never recorded
 
 Limits:
 - Bluetooth cannot turn the TV on from standby

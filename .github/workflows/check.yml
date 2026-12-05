@@ -34,6 +34,13 @@ jobs:
           cd src
           ./gradlew assembleDefaultDebug --stacktrace
 
+      # F-Droid builds the release variant and signs it itself, so check that it builds too.
+      - name: Build release APK (unsigned, as F-Droid builds it)
+        run: |
+          cd src
+          sed -i '/signingConfig = signingConfigs/d' app/build.gradle.kts
+          ./gradlew assembleDefaultRelease --stacktrace
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
