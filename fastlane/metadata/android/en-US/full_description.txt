@@ -1,12 +1,19 @@
-Remote turns any Android device into a Bluetooth (Classic) HID keyboard, mouse, and trackpad for all platforms that accept generic Bluetooth input. 
-The following platforms are supported:
-- Android 4 and later
-- Android TV, Google TV, and Fire OS
-- ChromeOS
-- iOS 13 (iPadOS 13) and later
-- iOS 4 and later (keyboard only)
-- tvOS 9.2 and later
-- Mac OS X 10.3 and later
-- Linux kernel 2.6 and later
-- SteamOS
-- Windows XP Service Pack 2 and later
+Samslinger turns an Android phone into a Bluetooth remote for Samsung Tizen TVs. The phone pairs with the TV as a Bluetooth keyboard and mouse, so it needs no Wi-Fi, no account and no app on the TV.
+
+It is a fork of Universal Bluetooth HID Remote (itself based on BT Remote) with the buttons remapped to the keyboard keys that Samsung TVs respond to. It was designed around the 2023 S90C.
+
+Features:
+- Remote layout modelled on the Samsung Smart Remote: D-pad, Back, Home, Source, Settings, volume and channel rockers, mute, channel list, number pad and media keys
+- "Samsung TV mode" (on by default) sends the keys documented by Samsung: arrows and Enter to navigate, Esc for Back, F5 for Home, F6 for Source, F8 to F10 for volume, F11 and F12 for channels
+- Automatic reconnect when the TV drops the Bluetooth link
+- Keyboard, touchpad, notification controls and a home-screen widget
+- Samsung TV mode can be turned off to use the app with other Bluetooth hosts
+
+Limits:
+- Bluetooth cannot turn the TV on from standby
+- The A/B/C/D colour keys (F1 to F4) behave differently between TV model years
+- Media keys depend on the app that is playing
+
+Requires Android 9 or later with Bluetooth. To pair, open Settings > All Settings > Connection > External Device Manager > Input Device Manager > Bluetooth Device List on the TV.
+
+Samslinger is not affiliated with or endorsed by Samsung.

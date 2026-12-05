@@ -1,1 +1,1 @@
-Open-source universal serverless Bluetooth HID remote control for Android.
+Bluetooth remote for Samsung TVs: no Wi-Fi, no companion app on the TV

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
-VERSION_CODE="7"
-VERSION_NAME="0.0.7"
+VERSION_CODE="1"
+VERSION_NAME="0.1.0"
 
 set -euo pipefail
 rm -rf .git/modules/src/rebase-apply
@@ -9,7 +9,7 @@ cd src
 git am --whitespace=nowarn --keep-non-patch ../patches/*.patch
 
 cp -R ../res/. app/src/main/res/
-sed -i 's|applicationId = "[^"]*"|applicationId = "io.github.samslinger.remote"|' app/build.gradle.kts
+sed -i 's|applicationId = "[^"]*"|applicationId = "io.github.dawgydawgydawg.samslinger"|' app/build.gradle.kts
 sed -i "s|versionCode = [0-9]\+|versionCode = $VERSION_CODE|" app/build.gradle.kts
 sed -i 's|versionName = "[^"]*"|versionName = "'"$VERSION_NAME"'"|' app/build.gradle.kts
 sed -i 's|Android TV|Samsung TV|' app/src/main/res/values*/strings.xml
