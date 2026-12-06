@@ -26,10 +26,11 @@ Samsung TVs do respond to a fixed set of keyboard keys, which [Samsung documents
 | Channel list | F7 | Channel list |
 | Mute / Vol- / Vol+ | F8 / F9 / F10 | Volume |
 | Ch- / Ch+ | F11 / F12 | Channel |
-| Settings | Windows key | TV settings |
+| Settings | F2 | Quick menu with settings and guides (S90C) |
 | 0-9 | Number pad keys | Channel number |
-| A / B / C / D | F1–F4 | Colour keys (see Limits) |
-| Play/Pause, Rewind, Forward | Media keys | Media apps |
+| A / B / C / D | F1–F4 | Colour keys on older models; on the S90C: Power off, quick menu, Play/Pause, Picture settings |
+| Play/Pause | F3 | Play/Pause (S90C) |
+| Rewind, Forward | Media keys | Media apps |
 
 The same mapping is used by the remote screen, the notification buttons, the home-screen widget and the phone's volume buttons.
 
@@ -53,7 +54,7 @@ The phone needs Android 9 or later with Bluetooth.
 ## Limits
 
 - Bluetooth cannot turn the TV on from standby, because the TV's Bluetooth is asleep.
-- Samsung's manuals disagree by model year on F1–F4. They are colour keys on most models and other functions on some 2023 and later ones, so check the A/B/C/D buttons on your TV.
+- Samsung's manuals disagree by model year on F1–F4. They are colour keys on older models; on the 2023 S90C they are Power off, a quick menu, Play/Pause and Picture settings, which is why Settings and Play/Pause use them.
 - Media keys depend on the app that is playing.
 - The key mapping follows Samsung's documentation and the app is new. If a button does nothing on your model, please [open an issue](https://github.com/dawgydawgydawg/Samslinger-bt-remote/issues) with the TV model and year.
 
@@ -85,7 +86,7 @@ cd src
 ./gradlew assembleDefaultDebug
 ```
 
-The Samsung work is in [`patches/0004-samsung-tizen.patch`](patches/0004-samsung-tizen.patch). The diagnostic log is [`patches/0005-diagnostic-log.patch`](patches/0005-diagnostic-log.patch). Keep-screen-on and the number pad keys are [`patches/0006-keep-screen-on-keypad-digits.patch`](patches/0006-keep-screen-on-keypad-digits.patch). The icon is drawn by [`icon/make_icon.py`](icon/make_icon.py), which writes the launcher, notification and splash drawables in [`res`](res) and the store images.
+The Samsung work is in [`patches/0004-samsung-tizen.patch`](patches/0004-samsung-tizen.patch). The diagnostic log is [`patches/0005-diagnostic-log.patch`](patches/0005-diagnostic-log.patch). Keep-screen-on and the number pad keys are [`patches/0006-keep-screen-on-keypad-digits.patch`](patches/0006-keep-screen-on-keypad-digits.patch). The S90C function-key mapping is [`patches/0007-s90c-function-keys.patch`](patches/0007-s90c-function-keys.patch). The icon is drawn by [`icon/make_icon.py`](icon/make_icon.py), which writes the launcher, notification and splash drawables in [`res`](res) and the store images.
 
 ## Credits
 
