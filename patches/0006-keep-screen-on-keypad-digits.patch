@@ -1,0 +1,236 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 6 Dec 2026 11:26:46 -0500
+Subject: [PATCH] keep screen on, keypad digits
+
+
+diff --git a/app/src/main/java/com/atharok/btremote/common/utils/Constants.kt b/app/src/main/java/com/atharok/btremote/common/utils/Constants.kt
+index 7eb398a..10a4392 100644
+--- a/app/src/main/java/com/atharok/btremote/common/utils/Constants.kt
++++ b/app/src/main/java/com/atharok/btremote/common/utils/Constants.kt
+@@ -39,6 +39,8 @@ const val DEFAULT_USE_MINIMALIST_REMOTE: Boolean = false
+ const val DEFAULT_USE_ENTER_FOR_SELECTION: Boolean = false
+ // Samsung Tizen TVs (S90C, 2023) only honour keyboard shortcuts for most remote keys
+ const val DEFAULT_USE_SAMSUNG_TIZEN_MODE: Boolean = true
++// Keep the phone screen on while the remote is shown, so it does not lock mid-use
++const val DEFAULT_KEEP_SCREEN_ON: Boolean = true
+ 
+ const val DELAY_BETWEEN_KEY_PRESSES_IN_MILLIS = 25L
+ 
+diff --git a/app/src/main/java/com/atharok/btremote/data/dataStore/SettingsDataStore.kt b/app/src/main/java/com/atharok/btremote/data/dataStore/SettingsDataStore.kt
+index bc5602a..242739c 100644
+--- a/app/src/main/java/com/atharok/btremote/data/dataStore/SettingsDataStore.kt
++++ b/app/src/main/java/com/atharok/btremote/data/dataStore/SettingsDataStore.kt
+@@ -20,6 +20,7 @@ import com.atharok.btremote.common.utils.DEFAULT_USE_ADVANCED_KEYBOARD_INTEGRATE
+ import com.atharok.btremote.common.utils.DEFAULT_USE_BLACK_COLOR_FOR_DARK_THEME
+ import com.atharok.btremote.common.utils.DEFAULT_USE_ENTER_FOR_SELECTION
+ import com.atharok.btremote.common.utils.DEFAULT_USE_SAMSUNG_TIZEN_MODE
++import com.atharok.btremote.common.utils.DEFAULT_KEEP_SCREEN_ON
+ import com.atharok.btremote.common.utils.DEFAULT_USE_FULL_SCREEN
+ import com.atharok.btremote.common.utils.DEFAULT_USE_GYROSCOPE
+ import com.atharok.btremote.common.utils.DEFAULT_USE_MINIMALIST_REMOTE
+@@ -57,6 +58,7 @@ class SettingsDataStore(private val context: Context) {
+         private const val REMOTE_NAVIGATION_KEY = "remote_navigation_key"
+         private const val USE_ENTER_FOR_SELECTION_KEY = "use_enter_for_selection_key"
+         private const val USE_SAMSUNG_TIZEN_MODE_KEY = "use_samsung_tizen_mode_key"
++        private const val KEEP_SCREEN_ON_KEY = "keep_screen_on_key"
+         private const val USE_MOUSE_NAVIGATION_BY_DEFAULT_KEY = "use_mouse_navigation_by_default_key"
+         private const val PHYSICAL_VOLUME_BUTTON_UP_ACTION_KEY = "physical_volume_button_up_action_key"
+         private const val PHYSICAL_VOLUME_BUTTON_DOWN_ACTION_KEY = "physical_volume_button_down_action_key"
+@@ -84,6 +86,7 @@ class SettingsDataStore(private val context: Context) {
+     private val remoteNavigationKey = stringPreferencesKey(REMOTE_NAVIGATION_KEY)
+     private val useEnterForSelectionKey = booleanPreferencesKey(USE_ENTER_FOR_SELECTION_KEY)
+     private val useSamsungTizenModeKey = booleanPreferencesKey(USE_SAMSUNG_TIZEN_MODE_KEY)
++    private val keepScreenOnKey = booleanPreferencesKey(KEEP_SCREEN_ON_KEY)
+     private val useMouseNavigationByDefaultKey = booleanPreferencesKey(USE_MOUSE_NAVIGATION_BY_DEFAULT_KEY)
+     private val physicalVolumeUpButtonActionKey = stringPreferencesKey(PHYSICAL_VOLUME_BUTTON_UP_ACTION_KEY)
+     private val physicalVolumeDownButtonActionKey = stringPreferencesKey(PHYSICAL_VOLUME_BUTTON_DOWN_ACTION_KEY)
+@@ -174,6 +177,7 @@ class SettingsDataStore(private val context: Context) {
+                 useMinimalistRemote = preferences[useMinimalistRemoteKey] ?: DEFAULT_USE_MINIMALIST_REMOTE,
+                 useEnterForSelection = preferences[useEnterForSelectionKey] ?: DEFAULT_USE_ENTER_FOR_SELECTION,
+                 useSamsungTizenMode = preferences[useSamsungTizenModeKey] ?: DEFAULT_USE_SAMSUNG_TIZEN_MODE,
++                keepScreenOn = preferences[keepScreenOnKey] ?: DEFAULT_KEEP_SCREEN_ON,
+                 useMouseNavigationByDefault = preferences[useMouseNavigationByDefaultKey] ?: USE_MOUSE_NAVIGATION_BY_DEFAULT,
+                 physicalVolumeUpButtonAction = try {
+                     PhysicalVolumeButtonAction.valueOf(preferences[physicalVolumeUpButtonActionKey] ?: PhysicalVolumeButtonAction.DEFAULT.name)
+@@ -266,6 +270,12 @@ class SettingsDataStore(private val context: Context) {
+         }
+     }
+ 
++    suspend fun saveKeepScreenOn(keepScreenOn: Boolean) {
++        context.dataStore.edit {
++            it[keepScreenOnKey] = keepScreenOn
++        }
++    }
++
+     suspend fun saveUseMouseNavigationByDefault(useMouseNavigationByDefault: Boolean) {
+         context.dataStore.edit {
+             it[useMouseNavigationByDefaultKey] = useMouseNavigationByDefault
+diff --git a/app/src/main/java/com/atharok/btremote/data/repositories/DataStoreRepositoryImpl.kt b/app/src/main/java/com/atharok/btremote/data/repositories/DataStoreRepositoryImpl.kt
+index 59dbe2b..c79b518 100644
+--- a/app/src/main/java/com/atharok/btremote/data/repositories/DataStoreRepositoryImpl.kt
++++ b/app/src/main/java/com/atharok/btremote/data/repositories/DataStoreRepositoryImpl.kt
+@@ -88,6 +88,10 @@ class DataStoreRepositoryImpl(
+         settingsDataStore.saveUseSamsungTizenMode(useSamsungTizenMode)
+     }
+ 
++    override suspend fun saveKeepScreenOn(keepScreenOn: Boolean) {
++        settingsDataStore.saveKeepScreenOn(keepScreenOn)
++    }
++
+     override suspend fun saveUseMouseNavigationByDefault(useMouseNavigationByDefault: Boolean) {
+         settingsDataStore.saveUseMouseNavigationByDefault(useMouseNavigationByDefault)
+     }
+diff --git a/app/src/main/java/com/atharok/btremote/domain/entities/settings/RemoteSettings.kt b/app/src/main/java/com/atharok/btremote/domain/entities/settings/RemoteSettings.kt
+index 40d3392..59a6897 100644
+--- a/app/src/main/java/com/atharok/btremote/domain/entities/settings/RemoteSettings.kt
++++ b/app/src/main/java/com/atharok/btremote/domain/entities/settings/RemoteSettings.kt
+@@ -1,5 +1,6 @@
+ package com.atharok.btremote.domain.entities.settings
+ 
++import com.atharok.btremote.common.utils.DEFAULT_KEEP_SCREEN_ON
+ import com.atharok.btremote.common.utils.DEFAULT_KEYBOARD_LANGUAGE
+ import com.atharok.btremote.common.utils.DEFAULT_MOUSE_SCROLL_SPEED
+ import com.atharok.btremote.common.utils.DEFAULT_MOUSE_SPEED
+@@ -35,6 +36,7 @@ data class RemoteSettings(
+     val useMinimalistRemote: Boolean = DEFAULT_USE_MINIMALIST_REMOTE,
+     val useEnterForSelection: Boolean = DEFAULT_USE_ENTER_FOR_SELECTION,
+     val useSamsungTizenMode: Boolean = DEFAULT_USE_SAMSUNG_TIZEN_MODE,
++    val keepScreenOn: Boolean = DEFAULT_KEEP_SCREEN_ON,
+     val useMouseNavigationByDefault: Boolean = USE_MOUSE_NAVIGATION_BY_DEFAULT,
+     val physicalVolumeUpButtonAction: PhysicalVolumeButtonAction = PhysicalVolumeButtonAction.DEFAULT,
+     val physicalVolumeDownButtonAction: PhysicalVolumeButtonAction = PhysicalVolumeButtonAction.DEFAULT
+diff --git a/app/src/main/java/com/atharok/btremote/domain/repositories/DataStoreRepository.kt b/app/src/main/java/com/atharok/btremote/domain/repositories/DataStoreRepository.kt
+index 95eaf1e..fa4cfe3 100644
+--- a/app/src/main/java/com/atharok/btremote/domain/repositories/DataStoreRepository.kt
++++ b/app/src/main/java/com/atharok/btremote/domain/repositories/DataStoreRepository.kt
+@@ -49,6 +49,7 @@ interface DataStoreRepository {
+     suspend fun saveUseEnterForSelection(useEnterForSelection: Boolean)
+ 
+     suspend fun saveUseSamsungTizenMode(useSamsungTizenMode: Boolean)
++    suspend fun saveKeepScreenOn(keepScreenOn: Boolean)
+ 
+     suspend fun saveUseMouseNavigationByDefault(useMouseNavigationByDefault: Boolean)
+ 
+diff --git a/app/src/main/java/com/atharok/btremote/domain/usecases/SettingsUseCase.kt b/app/src/main/java/com/atharok/btremote/domain/usecases/SettingsUseCase.kt
+index f9bf736..2192fd3 100644
+--- a/app/src/main/java/com/atharok/btremote/domain/usecases/SettingsUseCase.kt
++++ b/app/src/main/java/com/atharok/btremote/domain/usecases/SettingsUseCase.kt
+@@ -85,6 +85,10 @@ class SettingsUseCase(private val dataStoreRepository: DataStoreRepository) {
+         dataStoreRepository.saveUseSamsungTizenMode(useSamsungTizenMode)
+     }
+ 
++    suspend fun saveKeepScreenOn(keepScreenOn: Boolean) {
++        dataStoreRepository.saveKeepScreenOn(keepScreenOn)
++    }
++
+     suspend fun saveUseMouseNavigationByDefault(useMouseNavigationByDefault: Boolean) {
+         dataStoreRepository.saveUseMouseNavigationByDefault(useMouseNavigationByDefault)
+     }
+diff --git a/app/src/main/java/com/atharok/btremote/presentation/viewmodel/SettingsViewModel.kt b/app/src/main/java/com/atharok/btremote/presentation/viewmodel/SettingsViewModel.kt
+index 9083e71..7b95ed7 100644
+--- a/app/src/main/java/com/atharok/btremote/presentation/viewmodel/SettingsViewModel.kt
++++ b/app/src/main/java/com/atharok/btremote/presentation/viewmodel/SettingsViewModel.kt
+@@ -88,6 +88,10 @@ class SettingsViewModel(
+         useCase.saveUseSamsungTizenMode(useSamsungTizenMode)
+     }
+ 
++    fun saveKeepScreenOn(keepScreenOn: Boolean) = viewModelScope.launch {
++        useCase.saveKeepScreenOn(keepScreenOn)
++    }
++
+     fun saveUseMouseNavigationByDefault(useMouseNavigationByDefault: Boolean) = viewModelScope.launch {
+         useCase.saveUseMouseNavigationByDefault(useMouseNavigationByDefault)
+     }
+diff --git a/app/src/main/java/com/atharok/btremote/ui/screens/RemoteScreen.kt b/app/src/main/java/com/atharok/btremote/ui/screens/RemoteScreen.kt
+index 22bacae..7179213 100644
+--- a/app/src/main/java/com/atharok/btremote/ui/screens/RemoteScreen.kt
++++ b/app/src/main/java/com/atharok/btremote/ui/screens/RemoteScreen.kt
+@@ -30,6 +30,8 @@ import androidx.compose.ui.geometry.Size
+ import androidx.compose.ui.layout.onGloballyPositioned
+ import androidx.compose.ui.platform.LocalConfiguration
+ import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.platform.LocalView
++import androidx.compose.runtime.DisposableEffect
+ import androidx.compose.ui.platform.LocalDensity
+ import androidx.compose.ui.res.dimensionResource
+ import androidx.compose.ui.res.stringResource
+@@ -103,6 +105,13 @@ fun RemoteScreen(
+ 
+     BackHandler(enabled = true, onBack = closeApp)
+ 
++    // Keep the phone screen on while the remote is shown (setting, on by default).
++    val view = LocalView.current
++    DisposableEffect(view, remoteSettings.keepScreenOn) {
++        view.keepScreenOn = remoteSettings.keepScreenOn
++        onDispose { view.keepScreenOn = false }
++    }
++
+     PhysicalVolumeButtonsHandler(
+         upAction = remoteSettings.physicalVolumeUpButtonAction,
+         downAction = remoteSettings.physicalVolumeDownButtonAction,
+@@ -341,6 +350,17 @@ private fun RemoteLayout(
+     }
+ }
+ 
++/** Turns a top-row digit key report (1-9, 0) into the matching number pad key report. */
++private fun toKeypadDigit(report: ByteArray): ByteArray {
++    if (report.size < 2 || report[0] != 0.toByte()) return report
++    val key = report[1].toInt() and 0xFF
++    return if (key in 0x1E..0x27) {
++        byteArrayOf(0x00, (key - 0x1E + 0x59).toByte()) // 1-9 -> KP1-KP9, 0 -> KP0
++    } else {
++        report
++    }
++}
++
+ @Composable
+ private fun RemoteButtonsLayouts(
+     useMinimalistRemote: Boolean,
+@@ -363,7 +383,8 @@ private fun RemoteButtonsLayouts(
+         if (isNumberPadVisible) {
+             TVChannelDialog(
+                 sendRemoteKeyReport = sendRemoteKeyReport,
+-                sendKeyboardKeyReport = sendKeyboardKeyReport,
++                // Samsung's live TV takes channel numbers from the number pad keys
++                sendKeyboardKeyReport = { sendKeyboardKeyReport(toKeypadDigit(it)) },
+                 onDismissRequest = { isNumberPadVisible = false }
+             )
+         }
+diff --git a/app/src/main/java/com/atharok/btremote/ui/screens/SettingsScreen.kt b/app/src/main/java/com/atharok/btremote/ui/screens/SettingsScreen.kt
+index 77885d9..6482c9a 100644
+--- a/app/src/main/java/com/atharok/btremote/ui/screens/SettingsScreen.kt
++++ b/app/src/main/java/com/atharok/btremote/ui/screens/SettingsScreen.kt
+@@ -244,6 +244,19 @@ fun SettingsScreen(
+                     )
+             )
+ 
++            SettingsSwitch(
++                primaryText = stringResource(id = R.string.keep_screen_on_title),
++                secondaryText = stringResource(id = R.string.keep_screen_on_summary),
++                checked = remoteSettings.keepScreenOn,
++                onCheckedChange = { settingsViewModel.saveKeepScreenOn(it) },
++                modifier = Modifier
++                    .fillMaxWidth()
++                    .padding(
++                        horizontal = horizontalPadding,
++                        vertical = verticalPadding
++                    )
++            )
++
+             SettingsSwitch(
+                 primaryText = stringResource(id = R.string.use_enter_for_selection_title),
+                 secondaryText = stringResource(id = R.string.use_enter_for_selection_summary),
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index d3a10f5..49d387a 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -131,6 +131,8 @@
+     <string name="use_enter_for_selection_title">Use the Enter key for selection</string>
+     <string name="use_enter_for_selection_summary">Enable this option only if the select button does not work</string>
+     <string name="use_samsung_tizen_mode_title">Samsung TV mode</string>
++    <string name="keep_screen_on_title">Keep the screen on</string>
++    <string name="keep_screen_on_summary">The phone does not lock while the remote is open</string>
+     <string name="use_samsung_tizen_mode_summary">Send the keyboard shortcuts Samsung Tizen TVs understand (Esc = Back, F5 = Home, F6 = Source…), show the Samsung layout and reconnect automatically. Turn off for other devices.</string>
+     <string name="samsung_source">Source</string>
+     <string name="samsung_channel_list">Channel list</string>

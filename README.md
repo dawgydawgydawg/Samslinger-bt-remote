@@ -27,7 +27,7 @@ Samsung TVs do respond to a fixed set of keyboard keys, which [Samsung documents
 | Mute / Vol- / Vol+ | F8 / F9 / F10 | Volume |
 | Ch- / Ch+ | F11 / F12 | Channel |
 | Settings | Windows key | TV settings |
-| 0-9 | Number keys | Channel number |
+| 0-9 | Number pad keys | Channel number |
 | A / B / C / D | F1–F4 | Colour keys (see Limits) |
 | Play/Pause, Rewind, Forward | Media keys | Media apps |
 
@@ -39,6 +39,8 @@ The same mapping is used by the remote screen, the notification buttons, the hom
 - **Reconnect:** when the TV drops the Bluetooth link, the app retries on its own, and it accepts connections the TV opens itself, for example when it wakes up.
 - **Device type:** the TV sees the phone as a keyboard and pointer. The app opens on the D-pad, because the TV only shows a pointer in its Internet app.
 - **Pairing help:** the pairing screen shows where to find Bluetooth pairing in the TV's menus.
+- **Screen stays on:** the phone does not lock while the remote is open (Settings › Remote › Keep the screen on, on by default).
+- **Channel numbers:** the number pad sends number pad keys, which Samsung's live TV uses for channel entry.
 
 ## Pairing with the TV
 
@@ -83,7 +85,7 @@ cd src
 ./gradlew assembleDefaultDebug
 ```
 
-The Samsung work is in [`patches/0004-samsung-tizen.patch`](patches/0004-samsung-tizen.patch). The diagnostic log is [`patches/0005-diagnostic-log.patch`](patches/0005-diagnostic-log.patch). The icon is drawn by [`icon/make_icon.py`](icon/make_icon.py), which writes the launcher, notification and splash drawables in [`res`](res) and the store images.
+The Samsung work is in [`patches/0004-samsung-tizen.patch`](patches/0004-samsung-tizen.patch). The diagnostic log is [`patches/0005-diagnostic-log.patch`](patches/0005-diagnostic-log.patch). Keep-screen-on and the number pad keys are [`patches/0006-keep-screen-on-keypad-digits.patch`](patches/0006-keep-screen-on-keypad-digits.patch). The icon is drawn by [`icon/make_icon.py`](icon/make_icon.py), which writes the launcher, notification and splash drawables in [`res`](res) and the store images.
 
 ## Credits
 
