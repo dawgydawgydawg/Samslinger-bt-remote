@@ -1,28 +1,30 @@
-From f78a470c93cca65d99c0e5fdd9a6235e5396e811 Mon Sep 17 00:00:00 2001
+From aecc9533194a6af0cf716b65c700d4e3a675166c Mon Sep 17 00:00:00 2001
 From: dawgydawgydawg <dawgydawgydawg@users.noreply.github.com>
 Date: Sun, 6 Dec 2026 12:30:15 -0500
 Subject: [PATCH] self update (github flavor)
 
 ---
- app/build.gradle.kts                          |  21 ++
+ app/build.gradle.kts                          |  15 ++
+ .../btremote/common/update/SelfUpdate.kt      |  25 ++
  app/src/github/AndroidManifest.xml            |  19 ++
  .../btremote/common/update/SelfUpdate.kt      | 240 ++++++++++++++++++
  app/src/github/res/xml/update_paths.xml       |   4 +
+ .../btremote/common/update/SelfUpdate.kt      |  25 ++
  .../atharok/btremote/BtRemoteApplication.kt   |   2 +
  .../btremote/common/update/ReadyUpdate.kt     |   9 +
  .../atharok/btremote/ui/app/BtRemoteApp.kt    |  36 ++-
  .../btremote/ui/screens/SettingsScreen.kt     |  51 ++++
  app/src/main/res/values/strings.xml           |   9 +
- .../btremote/common/update/SelfUpdate.kt      |  25 ++
- 10 files changed, 415 insertions(+), 1 deletion(-)
+ 11 files changed, 434 insertions(+), 1 deletion(-)
+ create mode 100644 app/src/default/java/com/atharok/btremote/common/update/SelfUpdate.kt
  create mode 100644 app/src/github/AndroidManifest.xml
  create mode 100644 app/src/github/java/com/atharok/btremote/common/update/SelfUpdate.kt
  create mode 100644 app/src/github/res/xml/update_paths.xml
+ create mode 100644 app/src/gplay/java/com/atharok/btremote/common/update/SelfUpdate.kt
  create mode 100644 app/src/main/java/com/atharok/btremote/common/update/ReadyUpdate.kt
- create mode 100644 app/src/noupdate/java/com/atharok/btremote/common/update/SelfUpdate.kt
 
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 7a7f2b2..8c6b53f 100644
+index 7a7f2b2..c5ba982 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -35,6 +35,14 @@ android {
@@ -40,7 +42,7 @@ index 7a7f2b2..8c6b53f 100644
      }
  
      buildTypes {
-@@ -64,6 +72,19 @@ android {
+@@ -64,6 +72,13 @@ android {
              dimension = "version"
              applicationIdSuffix = ".gplay"
          }
@@ -51,15 +53,40 @@ index 7a7f2b2..8c6b53f 100644
 +                signingConfig = signingConfigs.getByName("github")
 +            }
 +        }
-+    }
-+
-+    // Only the github flavor updates itself; the others get a do-nothing SelfUpdate.
-+    sourceSets {
-+        getByName("default") { java.srcDir("src/noupdate/java") }
-+        getByName("gplay") { java.srcDir("src/noupdate/java") }
      }
  
      compileOptions {
+diff --git a/app/src/default/java/com/atharok/btremote/common/update/SelfUpdate.kt b/app/src/default/java/com/atharok/btremote/common/update/SelfUpdate.kt
+new file mode 100644
+index 0000000..de15a1b
+--- /dev/null
++++ b/app/src/default/java/com/atharok/btremote/common/update/SelfUpdate.kt
+@@ -0,0 +1,25 @@
++package com.atharok.btremote.common.update
++
++import android.content.Context
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.StateFlow
++
++/**
++ * Builds from F-Droid (and the gplay flavor) do not update themselves: the store does it.
++ * The GitHub release build has its own copy in src/github/ (same file in src/default and src/gplay).
++ */
++object SelfUpdate {
++    const val AVAILABLE: Boolean = false
++
++    private val none = MutableStateFlow<ReadyUpdate?>(null)
++    val readyUpdate: StateFlow<ReadyUpdate?> = none
++
++    private val disabled = MutableStateFlow(false)
++    val autoCheckEnabled: StateFlow<Boolean> = disabled
++
++    fun init(context: Context) = Unit
++    fun setAutoCheck(context: Context, enabled: Boolean) = Unit
++    fun checkInBackground(context: Context, force: Boolean = false) = Unit
++    fun install(context: Context) = Unit
++    fun dismiss() = Unit
++}
 diff --git a/app/src/github/AndroidManifest.xml b/app/src/github/AndroidManifest.xml
 new file mode 100644
 index 0000000..8750a44
@@ -341,6 +368,37 @@ index 0000000..c9cc257
 +<paths>
 +    <cache-path name="updates" path="updates/" />
 +</paths>
+diff --git a/app/src/gplay/java/com/atharok/btremote/common/update/SelfUpdate.kt b/app/src/gplay/java/com/atharok/btremote/common/update/SelfUpdate.kt
+new file mode 100644
+index 0000000..de15a1b
+--- /dev/null
++++ b/app/src/gplay/java/com/atharok/btremote/common/update/SelfUpdate.kt
+@@ -0,0 +1,25 @@
++package com.atharok.btremote.common.update
++
++import android.content.Context
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.StateFlow
++
++/**
++ * Builds from F-Droid (and the gplay flavor) do not update themselves: the store does it.
++ * The GitHub release build has its own copy in src/github/ (same file in src/default and src/gplay).
++ */
++object SelfUpdate {
++    const val AVAILABLE: Boolean = false
++
++    private val none = MutableStateFlow<ReadyUpdate?>(null)
++    val readyUpdate: StateFlow<ReadyUpdate?> = none
++
++    private val disabled = MutableStateFlow(false)
++    val autoCheckEnabled: StateFlow<Boolean> = disabled
++
++    fun init(context: Context) = Unit
++    fun setAutoCheck(context: Context, enabled: Boolean) = Unit
++    fun checkInBackground(context: Context, force: Boolean = false) = Unit
++    fun install(context: Context) = Unit
++    fun dismiss() = Unit
++}
 diff --git a/app/src/main/java/com/atharok/btremote/BtRemoteApplication.kt b/app/src/main/java/com/atharok/btremote/BtRemoteApplication.kt
 index 1b3fcbe..25009dc 100644
 --- a/app/src/main/java/com/atharok/btremote/BtRemoteApplication.kt
@@ -544,37 +602,6 @@ index 9592a0c..b339c75 100644
      <string name="report_problem">Report a problem</string>
      <string name="report_problem_summary">Opens the issue tracker in your browser</string>
      <string name="about">About</string>
-diff --git a/app/src/noupdate/java/com/atharok/btremote/common/update/SelfUpdate.kt b/app/src/noupdate/java/com/atharok/btremote/common/update/SelfUpdate.kt
-new file mode 100644
-index 0000000..63b6a40
---- /dev/null
-+++ b/app/src/noupdate/java/com/atharok/btremote/common/update/SelfUpdate.kt
-@@ -0,0 +1,25 @@
-+package com.atharok.btremote.common.update
-+
-+import android.content.Context
-+import kotlinx.coroutines.flow.MutableStateFlow
-+import kotlinx.coroutines.flow.StateFlow
-+
-+/**
-+ * Builds from F-Droid (and the gplay flavor) do not update themselves: the store does it.
-+ * The GitHub release build replaces this with src/github/.../SelfUpdate.kt.
-+ */
-+object SelfUpdate {
-+    const val AVAILABLE: Boolean = false
-+
-+    private val none = MutableStateFlow<ReadyUpdate?>(null)
-+    val readyUpdate: StateFlow<ReadyUpdate?> = none
-+
-+    private val disabled = MutableStateFlow(false)
-+    val autoCheckEnabled: StateFlow<Boolean> = disabled
-+
-+    fun init(context: Context) = Unit
-+    fun setAutoCheck(context: Context, enabled: Boolean) = Unit
-+    fun checkInBackground(context: Context, force: Boolean = false) = Unit
-+    fun install(context: Context) = Unit
-+    fun dismiss() = Unit
-+}
 -- 
 2.56.1
 
