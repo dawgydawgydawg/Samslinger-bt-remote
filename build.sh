@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
-VERSION_CODE="1"
-VERSION_NAME="0.1.0"
+VERSION_CODE="2"
+VERSION_NAME="0.1.1"
 
 set -euo pipefail
 rm -rf .git/modules/src/rebase-apply

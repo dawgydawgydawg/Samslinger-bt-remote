@@ -1,0 +1,2 @@
+- The version from GitHub releases now keeps itself up to date: it checks for a new release about twice a day, downloads it in the background and asks before installing. Turn it off in Settings › Updates.
+- Screenshot in the store listing.
