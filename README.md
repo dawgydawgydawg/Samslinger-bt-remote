@@ -6,6 +6,8 @@
 
 Samslinger is purpose-built for Samsung Tizen TVs and was designed around the 2023 **S90C**. The phone pairs with the TV as a Bluetooth keyboard and mouse and then works like a Samsung remote. It needs no Wi-Fi, no account and no app on the TV.
 
+<p align="center"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" alt="Samslinger's remote screen, connected to a Samsung S90C" width="300"></p>
+
 It is not a general-purpose remote. If you want to control a PC, a Mac, an Android TV or another device, use one of the projects it is built on, listed under [Credits](#credits).
 
 [![license](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
