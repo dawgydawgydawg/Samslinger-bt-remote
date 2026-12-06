@@ -1,0 +1,66 @@
+name: Release
+
+# Pushing a tag like v0.1.1 builds the GitHub flavor (the one with the self-updater), signs it with
+# Samslinger's own key and attaches it to a GitHub release. The app checks these releases for updates.
+# F-Droid builds and signs its own copy from the same tag; the two copies cannot update each other.
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Use JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: "zulu"
+          java-version: "21"
+          cache: "gradle"
+
+      - name: Patch
+        run: |
+          git config --global user.name 'github-actions[bot]'
+          git config --global user.email 'github-actions[bot]@users.noreply.github.com'
+          chmod +x ./build.sh ./src/gradlew
+          ./build.sh
+
+      - name: Build and sign the release APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.SAMSLINGER_KEYSTORE_BASE64 }}
+          SAMSLINGER_KEYSTORE_PASSWORD: ${{ secrets.SAMSLINGER_KEYSTORE_PASSWORD }}
+          SAMSLINGER_KEY_PASSWORD: ${{ secrets.SAMSLINGER_KEYSTORE_PASSWORD }}
+          SAMSLINGER_KEY_ALIAS: samslinger
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$SAMSLINGER_KEYSTORE_PASSWORD" ]; then
+            echo "::error::The signing secrets SAMSLINGER_KEYSTORE_BASE64 and SAMSLINGER_KEYSTORE_PASSWORD are not set."
+            exit 1
+          fi
+          export SAMSLINGER_KEYSTORE="$RUNNER_TEMP/samslinger-release.p12"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$SAMSLINGER_KEYSTORE"
+          cd src
+          ./gradlew assembleGithubRelease --stacktrace
+          rm -f "$SAMSLINGER_KEYSTORE"
+          version="${GITHUB_REF_NAME#v}"
+          apk=$(ls app/build/outputs/apk/github/release/*.apk | head -n 1)
+          cp "$apk" "$GITHUB_WORKSPACE/samslinger-$version.apk"
+
+      - name: Check the APK is signed with Samslinger's key
+        run: |
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          "$apksigner" verify --print-certs samslinger-*.apk | tee certs.txt
+          grep -qi 'SHA-256 digest: 4cffcf9b8280c0f348bee4df901c7511f7c87ea15c836595d868bf0559e28a0b' certs.txt
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: samslinger-*.apk
+          generate_release_notes: true

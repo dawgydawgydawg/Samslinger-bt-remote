@@ -69,11 +69,26 @@ If something does not work on your TV, the app can record what happens so you ca
 3. Go back to Settings › Troubleshooting and tap **Share log**. Android's share sheet opens, so you choose where the text goes.
 4. Tap **Report a problem**, or [open an issue](https://github.com/dawgydawgydawg/Samslinger-bt-remote/issues) yourself, and paste the log with your TV model and year.
 
-The log holds connection events and the remote buttons pressed, plus the app version, phone model and Android version. Typed text is never recorded, and Bluetooth addresses are cut down to their last two bytes. It is kept in memory only, the app sends nothing on its own (it has no internet permission), and the log is erased when you turn logging off or the app closes.
+The log holds connection events and the remote buttons pressed, plus the app version, phone model and Android version. Typed text is never recorded, and Bluetooth addresses are cut down to their last two bytes. It is kept in memory only, the app never sends it on its own, and the log is erased when you turn logging off or the app closes. The F-Droid build has no internet permission at all; the GitHub build uses the internet only to check for updates (see below).
 
 ## Getting it
 
-There is no stable release yet. Every run of the [build check](https://github.com/dawgydawgydawg/Samslinger-bt-remote/actions/workflows/check.yml) attaches a debug APK named `samslinger-debug-apk` (you need to be signed in to GitHub to download it).
+There are two builds of the same app. Pick one and stay with it: Android only installs an update signed with the same key, so neither can update the other. To switch, uninstall first.
+
+- **F-Droid** (once it is accepted): built and signed by F-Droid, which also keeps it updated. This build has no internet permission.
+- **GitHub releases:** download `samslinger-X.Y.Z.apk` from the [latest release](https://github.com/dawgydawgydawg/Samslinger-bt-remote/releases/latest). Android asks once to allow installs from your browser.
+
+### Updates in the GitHub build
+
+The GitHub build keeps itself up to date:
+
+1. About twice a day, while the app is open, it asks GitHub for the latest Samslinger release. Nothing about you or your TV is sent; GitHub sees an ordinary request from your phone's IP address.
+2. If there is a newer version, it downloads the APK in the background and checks it: GitHub's checksum, the package name, a higher version number, and Samslinger's signing key. A file that fails any check is deleted.
+3. It then asks **Install** or **Later**. Install opens Android's own installer. The first time, Android asks you to allow Samslinger to install apps.
+
+Turn it off under Settings › Updates › **Check for updates**. **Check now** checks right away, even when the switch is off.
+
+Every run of the [build check](https://github.com/dawgydawgydawg/Samslinger-bt-remote/actions/workflows/check.yml) also attaches debug APKs (you need to be signed in to GitHub to download them).
 
 ## Building
 
@@ -83,10 +98,10 @@ The original app is a git submodule in [`src`](src). The changes are patches in 
 git submodule update --init --recursive
 ./build.sh
 cd src
-./gradlew assembleDefaultDebug
+./gradlew assembleDefaultDebug      # the F-Droid build; assembleGithubDebug for the build with the updater
 ```
 
-The Samsung work is in [`patches/0004-samsung-tizen.patch`](patches/0004-samsung-tizen.patch). The diagnostic log is [`patches/0005-diagnostic-log.patch`](patches/0005-diagnostic-log.patch). Keep-screen-on and the number pad keys are [`patches/0006-keep-screen-on-keypad-digits.patch`](patches/0006-keep-screen-on-keypad-digits.patch). The S90C function-key mapping is [`patches/0007-s90c-function-keys.patch`](patches/0007-s90c-function-keys.patch). The icon is drawn by [`icon/make_icon.py`](icon/make_icon.py), which writes the launcher, notification and splash drawables in [`res`](res) and the store images.
+The Samsung work is in [`patches/0004-samsung-tizen.patch`](patches/0004-samsung-tizen.patch). The diagnostic log is [`patches/0005-diagnostic-log.patch`](patches/0005-diagnostic-log.patch). Keep-screen-on and the number pad keys are [`patches/0006-keep-screen-on-keypad-digits.patch`](patches/0006-keep-screen-on-keypad-digits.patch). The S90C function-key mapping is [`patches/0007-s90c-function-keys.patch`](patches/0007-s90c-function-keys.patch). The updater, which only the `github` flavor contains, is [`patches/0008-self-update-github-flavor.patch`](patches/0008-self-update-github-flavor.patch); tags are built and signed by [`release.yml`](.github/workflows/release.yml). The icon is drawn by [`icon/make_icon.py`](icon/make_icon.py), which writes the launcher, notification and splash drawables in [`res`](res) and the store images.
 
 ## Credits
 

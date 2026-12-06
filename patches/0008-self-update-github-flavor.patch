@@ -1,0 +1,580 @@
+From f78a470c93cca65d99c0e5fdd9a6235e5396e811 Mon Sep 17 00:00:00 2001
+From: dawgydawgydawg <dawgydawgydawg@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 12:30:15 -0500
+Subject: [PATCH] self update (github flavor)
+
+---
+ app/build.gradle.kts                          |  21 ++
+ app/src/github/AndroidManifest.xml            |  19 ++
+ .../btremote/common/update/SelfUpdate.kt      | 240 ++++++++++++++++++
+ app/src/github/res/xml/update_paths.xml       |   4 +
+ .../atharok/btremote/BtRemoteApplication.kt   |   2 +
+ .../btremote/common/update/ReadyUpdate.kt     |   9 +
+ .../atharok/btremote/ui/app/BtRemoteApp.kt    |  36 ++-
+ .../btremote/ui/screens/SettingsScreen.kt     |  51 ++++
+ app/src/main/res/values/strings.xml           |   9 +
+ .../btremote/common/update/SelfUpdate.kt      |  25 ++
+ 10 files changed, 415 insertions(+), 1 deletion(-)
+ create mode 100644 app/src/github/AndroidManifest.xml
+ create mode 100644 app/src/github/java/com/atharok/btremote/common/update/SelfUpdate.kt
+ create mode 100644 app/src/github/res/xml/update_paths.xml
+ create mode 100644 app/src/main/java/com/atharok/btremote/common/update/ReadyUpdate.kt
+ create mode 100644 app/src/noupdate/java/com/atharok/btremote/common/update/SelfUpdate.kt
+
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 7a7f2b2..8c6b53f 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -35,6 +35,14 @@ android {
+             localProps.getProperty("keyAlias")?.let { keyAlias = it }
+             localProps.getProperty("keyPassword")?.let { keyPassword = it }
+         }
++        // Samslinger's own key for the APK published on GitHub releases (CI passes it in).
++        // F-Droid signs its build itself and never uses this.
++        create("github") {
++            System.getenv("SAMSLINGER_KEYSTORE")?.let { storeFile = file(it) }
++            System.getenv("SAMSLINGER_KEYSTORE_PASSWORD")?.let { storePassword = it }
++            System.getenv("SAMSLINGER_KEY_ALIAS")?.let { keyAlias = it }
++            System.getenv("SAMSLINGER_KEY_PASSWORD")?.let { keyPassword = it }
++        }
+     }
+ 
+     buildTypes {
+@@ -64,6 +72,19 @@ android {
+             dimension = "version"
+             applicationIdSuffix = ".gplay"
+         }
++        // The APK on GitHub releases: same app ID as the F-Droid build, plus the self-updater.
++        create("github") {
++            dimension = "version"
++            if (System.getenv("SAMSLINGER_KEYSTORE") != null) {
++                signingConfig = signingConfigs.getByName("github")
++            }
++        }
++    }
++
++    // Only the github flavor updates itself; the others get a do-nothing SelfUpdate.
++    sourceSets {
++        getByName("default") { java.srcDir("src/noupdate/java") }
++        getByName("gplay") { java.srcDir("src/noupdate/java") }
+     }
+ 
+     compileOptions {
+diff --git a/app/src/github/AndroidManifest.xml b/app/src/github/AndroidManifest.xml
+new file mode 100644
+index 0000000..8750a44
+--- /dev/null
++++ b/app/src/github/AndroidManifest.xml
+@@ -0,0 +1,19 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Only the GitHub release build: it checks GitHub for updates and installs them. -->
++<manifest xmlns:android="http://schemas.android.com/apk/res/android">
++
++    <uses-permission android:name="android.permission.INTERNET" />
++    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
++
++    <application>
++        <provider
++            android:name="androidx.core.content.FileProvider"
++            android:authorities="${applicationId}.updates"
++            android:exported="false"
++            android:grantUriPermissions="true">
++            <meta-data
++                android:name="android.support.FILE_PROVIDER_PATHS"
++                android:resource="@xml/update_paths" />
++        </provider>
++    </application>
++</manifest>
+diff --git a/app/src/github/java/com/atharok/btremote/common/update/SelfUpdate.kt b/app/src/github/java/com/atharok/btremote/common/update/SelfUpdate.kt
+new file mode 100644
+index 0000000..155fbd0
+--- /dev/null
++++ b/app/src/github/java/com/atharok/btremote/common/update/SelfUpdate.kt
+@@ -0,0 +1,240 @@
++package com.atharok.btremote.common.update
++
++import android.content.Context
++import android.content.Intent
++import android.content.pm.PackageInfo
++import android.content.pm.PackageManager
++import android.net.Uri
++import android.provider.Settings
++import androidx.core.content.FileProvider
++import com.atharok.btremote.common.utils.DiagnosticLog
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.SupervisorJob
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.StateFlow
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.sync.Mutex
++import kotlinx.coroutines.sync.withLock
++import org.json.JSONObject
++import java.io.File
++import java.net.HttpURLConnection
++import java.net.URL
++import java.security.MessageDigest
++
++/**
++ * Self-update for the APK published on GitHub releases (this flavor only; F-Droid builds have none).
++ *
++ * When enabled (the default, with a switch in the settings) the app asks GitHub for the latest
++ * release at most every 12 hours, downloads a newer APK in the background, checks it, and then
++ * offers to install it. Android itself only accepts the update if it is signed with the same key.
++ */
++object SelfUpdate {
++    const val AVAILABLE: Boolean = true
++
++    private const val RELEASES_URL =
++        "https://api.github.com/repos/dawgydawgydawg/Samslinger-bt-remote/releases/latest"
++    private const val PREFS = "self_update"
++    private const val KEY_ENABLED = "auto_check_enabled"
++    private const val KEY_LAST_CHECK = "last_check_millis"
++    private const val CHECK_INTERVAL_MILLIS = 12L * 60 * 60 * 1000
++
++    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
++    private val mutex = Mutex()
++
++    private val _readyUpdate = MutableStateFlow<ReadyUpdate?>(null)
++    val readyUpdate: StateFlow<ReadyUpdate?> = _readyUpdate
++
++    private val _autoCheckEnabled = MutableStateFlow(true)
++    val autoCheckEnabled: StateFlow<Boolean> = _autoCheckEnabled
++
++    fun init(context: Context) {
++        _autoCheckEnabled.value = prefs(context).getBoolean(KEY_ENABLED, true)
++    }
++
++    fun setAutoCheck(context: Context, enabled: Boolean) {
++        prefs(context).edit().putBoolean(KEY_ENABLED, enabled).apply()
++        _autoCheckEnabled.value = enabled
++        if (!enabled) {
++            _readyUpdate.value = null
++        }
++    }
++
++    /** Checks GitHub unless it was done in the last 12 hours; [force] skips that wait and the switch. */
++    fun checkInBackground(context: Context, force: Boolean = false) {
++        val appContext = context.applicationContext
++        if (!force && !prefs(appContext).getBoolean(KEY_ENABLED, true)) return
++        scope.launch {
++            mutex.withLock {
++                try {
++                    check(appContext, force)
++                } catch (e: Exception) {
++                    DiagnosticLog.log("update") { "check failed: ${e.javaClass.simpleName}: ${e.message}" }
++                }
++            }
++        }
++    }
++
++    private fun check(context: Context, force: Boolean) {
++        val prefs = prefs(context)
++        val now = System.currentTimeMillis()
++        if (!force && now - prefs.getLong(KEY_LAST_CHECK, 0L) < CHECK_INTERVAL_MILLIS) return
++        prefs.edit().putLong(KEY_LAST_CHECK, now).apply()
++
++        val installed = installedPackage(context)
++        val installedVersion = installed.versionName ?: "0"
++
++        val release = JSONObject(httpGet(RELEASES_URL, installedVersion).decodeToString())
++        if (release.optBoolean("draft") || release.optBoolean("prerelease")) return
++        val latestVersion = release.optString("tag_name").removePrefix("v")
++        if (!isNewer(latestVersion, installedVersion)) {
++            DiagnosticLog.log("update") { "up to date ($installedVersion, latest $latestVersion)" }
++            return
++        }
++
++        val assets = release.optJSONArray("assets") ?: return
++        var apkUrl: String? = null
++        var digest: String? = null
++        for (i in 0 until assets.length()) {
++            val asset = assets.getJSONObject(i)
++            if (asset.optString("name").endsWith(".apk")) {
++                apkUrl = asset.optString("browser_download_url")
++                digest = asset.optString("digest").takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:")
++                break
++            }
++        }
++        if (apkUrl.isNullOrEmpty()) return
++
++        val dir = File(context.cacheDir, "updates").apply { mkdirs() }
++        dir.listFiles()?.forEach { it.delete() } // only ever keep the newest download
++        val apk = File(dir, "samslinger-$latestVersion.apk")
++        DiagnosticLog.log("update") { "downloading $latestVersion" }
++        download(apkUrl, apk, installedVersion)
++
++        if (digest != null && sha256(apk) != digest.lowercase()) {
++            apk.delete()
++            DiagnosticLog.log("update") { "download did not match GitHub's checksum, discarded" }
++            return
++        }
++        if (!isSameAppNewerVersion(context, apk, installed)) {
++            apk.delete()
++            return
++        }
++        DiagnosticLog.log("update") { "$latestVersion downloaded and ready to install" }
++        _readyUpdate.value = ReadyUpdate(latestVersion, apk)
++    }
++
++    /** Opens Android's installer for the downloaded update. */
++    fun install(context: Context) {
++        val update = _readyUpdate.value ?: return
++        val pm = context.packageManager
++        if (!pm.canRequestPackageInstalls()) {
++            // Android asks the user once to allow installs from Samslinger.
++            context.startActivity(
++                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
++                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
++            )
++            return
++        }
++        val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", update.apk)
++        context.startActivity(
++            Intent(Intent.ACTION_VIEW)
++                .setDataAndType(uri, "application/vnd.android.package-archive")
++                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
++        )
++    }
++
++    /** "Later": hides the prompt until the app is opened again. */
++    fun dismiss() {
++        _readyUpdate.value = null
++    }
++
++    // ---- helpers ----
++
++    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
++
++    @Suppress("DEPRECATION")
++    private fun installedPackage(context: Context): PackageInfo =
++        context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
++
++    private fun isSameAppNewerVersion(context: Context, apk: File, installed: PackageInfo): Boolean {
++        val pm = context.packageManager
++        val archive = pm.getPackageArchiveInfo(apk.path, PackageManager.GET_SIGNING_CERTIFICATES)
++        if (archive == null || archive.packageName != context.packageName) {
++            DiagnosticLog.log("update") { "downloaded file is not this app, discarded" }
++            return false
++        }
++        if (archive.longVersionCode <= installed.longVersionCode) {
++            DiagnosticLog.log("update") { "downloaded version is not newer, discarded" }
++            return false
++        }
++        // Android refuses an update signed with another key anyway; checking here avoids a
++        // prompt that can only fail. Older Android versions may not report an archive's signer.
++        val archiveSigners = archive.signingInfo?.apkContentsSigners
++            ?.takeIf { it.isNotEmpty() }?.map { sha256(it.toByteArray()) }?.toSet()
++        val installedSigners = installed.signingInfo?.apkContentsSigners
++            ?.takeIf { it.isNotEmpty() }?.map { sha256(it.toByteArray()) }?.toSet()
++        if (archiveSigners != null && installedSigners != null && archiveSigners != installedSigners) {
++            DiagnosticLog.log("update") { "downloaded file is signed with a different key, discarded" }
++            return false
++        }
++        return true
++    }
++
++    private fun open(url: String, version: String): HttpURLConnection =
++        (URL(url).openConnection() as HttpURLConnection).apply {
++            connectTimeout = 15_000
++            readTimeout = 30_000
++            instanceFollowRedirects = true
++            setRequestProperty("Accept", "application/vnd.github+json")
++            setRequestProperty("User-Agent", "Samslinger/$version")
++        }
++
++    private fun httpGet(url: String, version: String): ByteArray {
++        val conn = open(url, version)
++        try {
++            if (conn.responseCode != 200) throw IllegalStateException("HTTP ${conn.responseCode}")
++            return conn.inputStream.use { it.readBytes() }
++        } finally {
++            conn.disconnect()
++        }
++    }
++
++    private fun download(url: String, target: File, version: String) {
++        val conn = open(url, version)
++        try {
++            if (conn.responseCode != 200) throw IllegalStateException("HTTP ${conn.responseCode}")
++            val partial = File(target.path + ".part")
++            conn.inputStream.use { input -> partial.outputStream().use { input.copyTo(it) } }
++            if (!partial.renameTo(target)) throw IllegalStateException("could not save the download")
++        } finally {
++            conn.disconnect()
++        }
++    }
++
++    private fun sha256(file: File): String = file.inputStream().use { input ->
++        val md = MessageDigest.getInstance("SHA-256")
++        val buffer = ByteArray(64 * 1024)
++        while (true) {
++            val n = input.read(buffer)
++            if (n < 0) break
++            md.update(buffer, 0, n)
++        }
++        md.digest().joinToString("") { "%02x".format(it) }
++    }
++
++    private fun sha256(bytes: ByteArray): String =
++        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
++
++    /** True when [latest] is a higher dotted version than [current] ("0.2.0" > "0.1.10" is false). */
++    internal fun isNewer(latest: String, current: String): Boolean {
++        val a = latest.split('.', '-').map { it.toIntOrNull() ?: 0 }
++        val b = current.split('.', '-').map { it.toIntOrNull() ?: 0 }
++        for (i in 0 until maxOf(a.size, b.size)) {
++            val x = a.getOrElse(i) { 0 }
++            val y = b.getOrElse(i) { 0 }
++            if (x != y) return x > y
++        }
++        return false
++    }
++}
+diff --git a/app/src/github/res/xml/update_paths.xml b/app/src/github/res/xml/update_paths.xml
+new file mode 100644
+index 0000000..c9cc257
+--- /dev/null
++++ b/app/src/github/res/xml/update_paths.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<paths>
++    <cache-path name="updates" path="updates/" />
++</paths>
+diff --git a/app/src/main/java/com/atharok/btremote/BtRemoteApplication.kt b/app/src/main/java/com/atharok/btremote/BtRemoteApplication.kt
+index 1b3fcbe..25009dc 100644
+--- a/app/src/main/java/com/atharok/btremote/BtRemoteApplication.kt
++++ b/app/src/main/java/com/atharok/btremote/BtRemoteApplication.kt
+@@ -1,6 +1,7 @@
+ package com.atharok.btremote
+ 
+ import android.app.Application
++import com.atharok.btremote.common.update.SelfUpdate
+ import com.atharok.btremote.common.injections.appModules
+ import org.koin.android.ext.koin.androidContext
+ import org.koin.core.context.startKoin
+@@ -12,5 +13,6 @@ class BtRemoteApplication: Application() {
+             androidContext(this@BtRemoteApplication)
+             modules(appModules)
+         }
++        SelfUpdate.init(this)
+     }
+ }
+\ No newline at end of file
+diff --git a/app/src/main/java/com/atharok/btremote/common/update/ReadyUpdate.kt b/app/src/main/java/com/atharok/btremote/common/update/ReadyUpdate.kt
+new file mode 100644
+index 0000000..4a2f79c
+--- /dev/null
++++ b/app/src/main/java/com/atharok/btremote/common/update/ReadyUpdate.kt
+@@ -0,0 +1,9 @@
++package com.atharok.btremote.common.update
++
++import java.io.File
++
++/** A newer Samslinger APK that has been downloaded and checked, waiting for the user to install it. */
++data class ReadyUpdate(
++    val versionName: String,
++    val apk: File
++)
+diff --git a/app/src/main/java/com/atharok/btremote/ui/app/BtRemoteApp.kt b/app/src/main/java/com/atharok/btremote/ui/app/BtRemoteApp.kt
+index 13c4a66..68cafff 100644
+--- a/app/src/main/java/com/atharok/btremote/ui/app/BtRemoteApp.kt
++++ b/app/src/main/java/com/atharok/btremote/ui/app/BtRemoteApp.kt
+@@ -8,7 +8,10 @@ import androidx.compose.foundation.layout.exclude
+ import androidx.compose.foundation.layout.fillMaxSize
+ import androidx.compose.foundation.layout.systemBars
+ import androidx.compose.foundation.layout.windowInsetsPadding
++import androidx.compose.material3.AlertDialog
+ import androidx.compose.material3.Surface
++import androidx.compose.material3.Text
++import androidx.compose.material3.TextButton
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.LaunchedEffect
+ import androidx.compose.runtime.getValue
+@@ -17,11 +20,15 @@ import androidx.compose.runtime.remember
+ import androidx.compose.runtime.setValue
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.res.stringResource
+ import androidx.lifecycle.Lifecycle
+ import androidx.lifecycle.compose.collectAsStateWithLifecycle
+ import androidx.navigation.NavHostController
+ import androidx.navigation.compose.rememberNavController
+ import com.atharok.btremote.common.extensions.getActivity
++import com.atharok.btremote.R
++import com.atharok.btremote.common.update.ReadyUpdate
++import com.atharok.btremote.common.update.SelfUpdate
+ import com.atharok.btremote.common.utils.arePermissionsGranted
+ import com.atharok.btremote.common.utils.bluetoothConnectPermissions
+ import com.atharok.btremote.common.utils.bluetoothScanPermissions
+@@ -66,6 +73,8 @@ fun BtRemoteApp(
+             modifier = Modifier.fillMaxSize(),
+             tonalElevation = surfaceElevationLow()
+         ) {
++            UpdatePrompt(context)
++
+             if(!appScopeViewModel.isBluetoothSupported) {
+                 BluetoothNotSupportScreen()
+             } else {
+@@ -238,4 +247,29 @@ fun BtRemoteApp(
+             }
+         }
+     }
+-}
+\ No newline at end of file
++}
++
++/** GitHub release build: checks for a new release when the app opens and offers to install it. */
++@Composable
++private fun UpdatePrompt(context: Context) {
++    if (!SelfUpdate.AVAILABLE) return
++    LaunchedEffect(Unit) { SelfUpdate.checkInBackground(context) }
++    val update: ReadyUpdate? by SelfUpdate.readyUpdate.collectAsStateWithLifecycle()
++    update?.let {
++        AlertDialog(
++            onDismissRequest = { SelfUpdate.dismiss() },
++            title = { Text(stringResource(R.string.update_ready_title)) },
++            text = { Text(stringResource(R.string.update_ready_message, it.versionName)) },
++            confirmButton = {
++                TextButton(onClick = { SelfUpdate.install(context) }) {
++                    Text(stringResource(R.string.update_install))
++                }
++            },
++            dismissButton = {
++                TextButton(onClick = { SelfUpdate.dismiss() }) {
++                    Text(stringResource(R.string.update_later))
++                }
++            }
++        )
++    }
++}
+diff --git a/app/src/main/java/com/atharok/btremote/ui/screens/SettingsScreen.kt b/app/src/main/java/com/atharok/btremote/ui/screens/SettingsScreen.kt
+index 6482c9a..55b3114 100644
+--- a/app/src/main/java/com/atharok/btremote/ui/screens/SettingsScreen.kt
++++ b/app/src/main/java/com/atharok/btremote/ui/screens/SettingsScreen.kt
+@@ -46,6 +46,7 @@ import com.atharok.btremote.R
+ import com.atharok.btremote.common.extensions.getAppVersion
+ import com.atharok.btremote.common.extensions.round
+ import com.atharok.btremote.common.utils.AppIcons
++import com.atharok.btremote.common.update.SelfUpdate
+ import com.atharok.btremote.common.utils.DiagnosticLog
+ import com.atharok.btremote.common.utils.SOURCE_CODE_LINK
+ import com.atharok.btremote.common.utils.WEB_SITE_LINK
+@@ -87,6 +88,7 @@ fun SettingsScreen(
+     // Troubleshooting
+     val diagnosticLogging: Boolean by settingsViewModel.diagnosticLoggingFlow.collectAsStateWithLifecycle(initialValue = false)
+     val diagnosticLogEntryCount: Int by DiagnosticLog.entryCount.collectAsStateWithLifecycle()
++    val autoUpdate: Boolean by SelfUpdate.autoCheckEnabled.collectAsStateWithLifecycle()
+ 
+     AppScaffold(
+         title = stringResource(id = R.string.settings),
+@@ -502,6 +504,55 @@ fun SettingsScreen(
+                     .padding(vertical = verticalPadding)
+             )
+ 
++            // ---- Updates (GitHub release build only; F-Droid updates the app itself) ----
++
++            if (SelfUpdate.AVAILABLE) {
++                SettingsTitle(
++                    text = stringResource(id = R.string.updates_title),
++                    icon = AppIcons.Info,
++                    iconDescription = stringResource(id = R.string.updates_title),
++                    modifier = Modifier
++                        .fillMaxWidth()
++                        .padding(
++                            horizontal = horizontalPadding,
++                            vertical = verticalPadding
++                        )
++                )
++
++                SettingsSwitch(
++                    primaryText = stringResource(id = R.string.auto_update_title),
++                    secondaryText = stringResource(id = R.string.auto_update_summary),
++                    checked = autoUpdate,
++                    onCheckedChange = { SelfUpdate.setAutoCheck(context, it) },
++                    modifier = Modifier
++                        .fillMaxWidth()
++                        .padding(
++                            horizontal = horizontalPadding,
++                            vertical = verticalPadding
++                        )
++                )
++
++                Column(
++                    modifier = Modifier
++                        .clickable { SelfUpdate.checkInBackground(context, force = true) }
++                        .fillMaxWidth()
++                        .padding(
++                            horizontal = horizontalPadding,
++                            vertical = verticalPadding
++                        ),
++                    verticalArrangement = Arrangement.spacedBy(dimensionResource(id = R.dimen.padding_min))
++                ) {
++                    TextNormal(text = stringResource(id = R.string.check_update_now))
++                    TextNormalSecondary(text = stringResource(id = R.string.check_update_now_summary))
++                }
++
++                HorizontalDivider(
++                    modifier = Modifier
++                        .fillMaxWidth()
++                        .padding(vertical = verticalPadding)
++                )
++            }
++
+             // ---- Troubleshooting ----
+ 
+             SettingsTitle(
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 9592a0c..b339c75 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -154,6 +154,15 @@
+     <string name="diagnostic_logging_summary">Records connection events and remote button presses so you can send them with a problem report. Typed text is never recorded. The log is kept in memory only and is erased when you turn this off.</string>
+     <string name="diagnostic_log_share">Share log</string>
+     <string name="diagnostic_log_share_summary">%1$d entries recorded. Reproduce the problem, then tap here to send the log.</string>
++    <string name="updates_title">Updates</string>
++    <string name="auto_update_title">Check for updates</string>
++    <string name="auto_update_summary">Looks for a new Samslinger release on GitHub about twice a day, downloads it in the background and asks before installing. Nothing else is sent.</string>
++    <string name="check_update_now">Check now</string>
++    <string name="check_update_now_summary">Looks for a new release right away.</string>
++    <string name="update_ready_title">Update ready</string>
++    <string name="update_ready_message">Samslinger %1$s has been downloaded. Install it now? Samslinger closes while it installs; open it again afterwards.</string>
++    <string name="update_install">Install</string>
++    <string name="update_later">Later</string>
+     <string name="report_problem">Report a problem</string>
+     <string name="report_problem_summary">Opens the issue tracker in your browser</string>
+     <string name="about">About</string>
+diff --git a/app/src/noupdate/java/com/atharok/btremote/common/update/SelfUpdate.kt b/app/src/noupdate/java/com/atharok/btremote/common/update/SelfUpdate.kt
+new file mode 100644
+index 0000000..63b6a40
+--- /dev/null
++++ b/app/src/noupdate/java/com/atharok/btremote/common/update/SelfUpdate.kt
+@@ -0,0 +1,25 @@
++package com.atharok.btremote.common.update
++
++import android.content.Context
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.StateFlow
++
++/**
++ * Builds from F-Droid (and the gplay flavor) do not update themselves: the store does it.
++ * The GitHub release build replaces this with src/github/.../SelfUpdate.kt.
++ */
++object SelfUpdate {
++    const val AVAILABLE: Boolean = false
++
++    private val none = MutableStateFlow<ReadyUpdate?>(null)
++    val readyUpdate: StateFlow<ReadyUpdate?> = none
++
++    private val disabled = MutableStateFlow(false)
++    val autoCheckEnabled: StateFlow<Boolean> = disabled
++
++    fun init(context: Context) = Unit
++    fun setAutoCheck(context: Context, enabled: Boolean) = Unit
++    fun checkInBackground(context: Context, force: Boolean = false) = Unit
++    fun install(context: Context) = Unit
++    fun dismiss() = Unit
++}
+-- 
+2.56.1
+

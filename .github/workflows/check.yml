@@ -32,7 +32,7 @@ jobs:
       - name: Build debug APK
         run: |
           cd src
-          ./gradlew assembleDefaultDebug --stacktrace
+          ./gradlew assembleDefaultDebug assembleGithubDebug --stacktrace
 
       # F-Droid builds the release variant and signs it itself, so check that it builds too.
       - name: Build release APK (unsigned, as F-Droid builds it)
@@ -46,3 +46,9 @@ jobs:
         with:
           name: samslinger-debug-apk
           path: src/app/build/outputs/apk/default/debug/*.apk
+
+      - name: Upload GitHub-build APK (with the self-updater)
+        uses: actions/upload-artifact@v4
+        with:
+          name: samslinger-github-debug-apk
+          path: src/app/build/outputs/apk/github/debug/*.apk
