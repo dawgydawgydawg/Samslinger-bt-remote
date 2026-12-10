@@ -1,0 +1,2 @@
+Number pad: choose Menus or Live TV digits. Menus digits work in settings, apps and Developer Mode (12345); Live TV digits type channel numbers.
+Number pad now has a D-pad and OK button, for the menu the TV pops up.

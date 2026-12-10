@@ -29,7 +29,7 @@ Samsung TVs do respond to a fixed set of keyboard keys, which [Samsung documents
 | Mute / Vol- / Vol+ | F8 / F9 / F10 | Volume |
 | Ch- / Ch+ | F11 / F12 | Channel |
 | Settings | F2 | Quick menu with settings and guides (S90C) |
-| 0-9 | Number pad keys | Channel number |
+| 0-9 | Digit keys (Menus) or number pad keys (Live TV) | Menus, Developer Mode, channel number |
 | A / B / C / D | F1–F4 | Colour keys on older models; on the S90C: Power off, quick menu, Play/Pause, Picture settings |
 | Play/Pause | F3 | Play/Pause (S90C) |
 | Rewind, Forward | Media keys | Media apps |
@@ -43,7 +43,7 @@ The same mapping is used by the remote screen, the notification buttons, the hom
 - **Device type:** the TV sees the phone as a keyboard and pointer. The app opens on the D-pad, because the TV only shows a pointer in its Internet app.
 - **Pairing help:** the pairing screen shows where to find Bluetooth pairing in the TV's menus.
 - **Screen stays on:** the phone does not lock while the remote is open (Settings › Remote › Keep the screen on, on by default).
-- **Channel numbers:** the number pad sends number pad keys, which Samsung's live TV uses for channel entry.
+- **Number pad:** a Menus / Live TV switch picks the digit keys. Menus sends the normal digit keys, which settings, apps and Developer Mode (12345) need. Live TV sends number pad keys, which Samsung's live TV uses for channel entry. The number pad also has a D-pad with OK for the menu the TV pops up.
 
 ## Pairing with the TV
 
@@ -103,7 +103,7 @@ cd src
 ./gradlew assembleDefaultDebug      # the F-Droid build; assembleGithubDebug for the build with the updater
 ```
 
-The Samsung work is in [`patches/0004-samsung-tizen.patch`](patches/0004-samsung-tizen.patch). The diagnostic log is [`patches/0005-diagnostic-log.patch`](patches/0005-diagnostic-log.patch). Keep-screen-on and the number pad keys are [`patches/0006-keep-screen-on-keypad-digits.patch`](patches/0006-keep-screen-on-keypad-digits.patch). The S90C function-key mapping is [`patches/0007-s90c-function-keys.patch`](patches/0007-s90c-function-keys.patch). The updater, which only the `github` flavor contains, is [`patches/0008-self-update-github-flavor.patch`](patches/0008-self-update-github-flavor.patch); tags are built and signed by [`release.yml`](.github/workflows/release.yml). The icon is drawn by [`icon/make_icon.py`](icon/make_icon.py), which writes the launcher, notification and splash drawables in [`res`](res) and the store images.
+The Samsung work is in [`patches/0004-samsung-tizen.patch`](patches/0004-samsung-tizen.patch). The diagnostic log is [`patches/0005-diagnostic-log.patch`](patches/0005-diagnostic-log.patch). Keep-screen-on and the number pad keys are [`patches/0006-keep-screen-on-keypad-digits.patch`](patches/0006-keep-screen-on-keypad-digits.patch). The S90C function-key mapping is [`patches/0007-s90c-function-keys.patch`](patches/0007-s90c-function-keys.patch). The updater, which only the `github` flavor contains, is [`patches/0008-self-update-github-flavor.patch`](patches/0008-self-update-github-flavor.patch). The number pad with the Menus / Live TV switch and D-pad is [`patches/0009-samsung-number-pad-dpad.patch`](patches/0009-samsung-number-pad-dpad.patch); tags are built and signed by [`release.yml`](.github/workflows/release.yml). The icon is drawn by [`icon/make_icon.py`](icon/make_icon.py), which writes the launcher, notification and splash drawables in [`res`](res) and the store images.
 
 ## Credits
 

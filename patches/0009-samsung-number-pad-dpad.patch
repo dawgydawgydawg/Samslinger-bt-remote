@@ -1,0 +1,302 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 10 Dec 2026 11:15:42 -0500
+Subject: [PATCH] samsung number pad: menus/live TV digits, D-pad
+
+---
+ .../btremote/ui/screens/RemoteScreen.kt       |  22 +-
+ .../ui/views/remote/SamsungNumberPadDialog.kt | 193 ++++++++++++++++++
+ app/src/main/res/values/strings.xml           |   4 +
+ 3 files changed, 205 insertions(+), 14 deletions(-)
+ create mode 100644 app/src/main/java/com/atharok/btremote/ui/views/remote/SamsungNumberPadDialog.kt
+
+diff --git a/app/src/main/java/com/atharok/btremote/ui/screens/RemoteScreen.kt b/app/src/main/java/com/atharok/btremote/ui/screens/RemoteScreen.kt
+index 7179213..119ef5a 100644
+--- a/app/src/main/java/com/atharok/btremote/ui/screens/RemoteScreen.kt
++++ b/app/src/main/java/com/atharok/btremote/ui/screens/RemoteScreen.kt
+@@ -66,6 +66,7 @@ import com.atharok.btremote.ui.views.mouse.MousePadLayout
+ import com.atharok.btremote.ui.views.remote.MinimalistRemoteView
+ import com.atharok.btremote.ui.views.remote.MoreButtonsDialog
+ import com.atharok.btremote.ui.views.remote.RemoteView
++import com.atharok.btremote.ui.views.remote.SamsungNumberPadDialog
+ import com.atharok.btremote.ui.views.remote.SamsungRemoteView
+ import com.atharok.btremote.ui.views.remote.TVChannelDialog
+ import com.atharok.btremote.ui.views.remoteNavigation.RemoteDirectionalPadNavigation
+@@ -142,6 +143,7 @@ fun RemoteScreen(
+             RemoteLayout(
+                 useMinimalistRemote = remoteSettings.useMinimalistRemote,
+                 useSamsungTizenMode = remoteSettings.useSamsungTizenMode,
++                useEnterForSelection = remoteSettings.useEnterForSelection,
+                 isAdvancedKeyboardVisible = remoteSettings.useAdvancedKeyboard && remoteSettings.useAdvancedKeyboardIntegrated && isKeyboardVisible,
+                 onMoreButtonsVisibleChanged = { isMoreButtonsVisible = !isMoreButtonsVisible },
+                 keyboardLanguage = remoteSettings.keyboardLanguage,
+@@ -322,6 +324,7 @@ private fun RemotePortraitView(
+ private fun RemoteLayout(
+     useMinimalistRemote: Boolean,
+     useSamsungTizenMode: Boolean,
++    useEnterForSelection: Boolean,
+     isAdvancedKeyboardVisible: Boolean,
+     onMoreButtonsVisibleChanged: () -> Unit,
+     keyboardLanguage: KeyboardLanguage,
+@@ -342,6 +345,7 @@ private fun RemoteLayout(
+             RemoteButtonsLayouts(
+                 useMinimalistRemote = useMinimalistRemote,
+                 useSamsungTizenMode = useSamsungTizenMode,
++                useEnterForSelection = useEnterForSelection,
+                 onMoreButtonsVisibleChanged = onMoreButtonsVisibleChanged,
+                 sendRemoteKeyReport = sendRemoteKeyReport,
+                 sendKeyboardKeyReport = sendKeyboardKeyReport
+@@ -350,21 +354,11 @@ private fun RemoteLayout(
+     }
+ }
+ 
+-/** Turns a top-row digit key report (1-9, 0) into the matching number pad key report. */
+-private fun toKeypadDigit(report: ByteArray): ByteArray {
+-    if (report.size < 2 || report[0] != 0.toByte()) return report
+-    val key = report[1].toInt() and 0xFF
+-    return if (key in 0x1E..0x27) {
+-        byteArrayOf(0x00, (key - 0x1E + 0x59).toByte()) // 1-9 -> KP1-KP9, 0 -> KP0
+-    } else {
+-        report
+-    }
+-}
+-
+ @Composable
+ private fun RemoteButtonsLayouts(
+     useMinimalistRemote: Boolean,
+     useSamsungTizenMode: Boolean,
++    useEnterForSelection: Boolean,
+     onMoreButtonsVisibleChanged: () -> Unit,
+     sendRemoteKeyReport: (ByteArray) -> Unit,
+     sendKeyboardKeyReport: (ByteArray) -> Unit
+@@ -381,10 +375,10 @@ private fun RemoteButtonsLayouts(
+         )
+ 
+         if (isNumberPadVisible) {
+-            TVChannelDialog(
++            SamsungNumberPadDialog(
+                 sendRemoteKeyReport = sendRemoteKeyReport,
+-                // Samsung's live TV takes channel numbers from the number pad keys
+-                sendKeyboardKeyReport = { sendKeyboardKeyReport(toKeypadDigit(it)) },
++                sendKeyboardKeyReport = sendKeyboardKeyReport,
++                useEnterForSelection = useEnterForSelection,
+                 onDismissRequest = { isNumberPadVisible = false }
+             )
+         }
+diff --git a/app/src/main/java/com/atharok/btremote/ui/views/remote/SamsungNumberPadDialog.kt b/app/src/main/java/com/atharok/btremote/ui/views/remote/SamsungNumberPadDialog.kt
+new file mode 100644
+index 0000000..ea7f427
+--- /dev/null
++++ b/app/src/main/java/com/atharok/btremote/ui/views/remote/SamsungNumberPadDialog.kt
+@@ -0,0 +1,193 @@
++package com.atharok.btremote.ui.views.remote
++
++import android.content.Context
++import android.content.res.Configuration
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.height
++import androidx.compose.foundation.layout.size
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.shape.CircleShape
++import androidx.compose.foundation.verticalScroll
++import androidx.compose.material3.FilterChip
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.LocalConfiguration
++import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.unit.Dp
++import androidx.compose.ui.unit.dp
++import com.atharok.btremote.R
++import com.atharok.btremote.domain.entities.remoteInput.ChannelButtonProperties
++import com.atharok.btremote.domain.entities.remoteInput.RemoteButtonProperties
++import com.atharok.btremote.ui.components.TemplateDialog
++import com.atharok.btremote.ui.components.TextLarge
++import com.atharok.btremote.ui.components.TextSmall
++import com.atharok.btremote.ui.components.customButtons.ChannelSurfaceButton
++import com.atharok.btremote.ui.components.customButtons.RemoteIconSurfaceButton
++import com.atharok.btremote.ui.theme.surfaceElevationHigh
++import com.atharok.btremote.ui.views.remoteNavigation.RemoteDirectionalPadNavigation
++
++private const val PREFS_NAME = "samsung_number_pad"
++private const val KEY_LIVE_TV_DIGITS = "live_tv_digits"
++
++/**
++ * Samsung TVs take digits two ways: menus, Developer Mode ("12345" on the Apps screen) and text
++ * fields want the top-row digit keys, while live TV channel entry wants the number pad keys.
++ * Turns a top-row digit key report (1-9, 0) into the matching number pad key report.
++ */
++fun toKeypadDigit(report: ByteArray): ByteArray {
++    if (report.size < 2 || report[0] != 0.toByte()) return report
++    val key = report[1].toInt() and 0xFF
++    return if (key in 0x1E..0x27) {
++        byteArrayOf(0x00, (key - 0x1E + 0x59).toByte()) // 1-9 -> KP1-KP9, 0 -> KP0
++    } else {
++        report
++    }
++}
++
++/** Number pad for Samsung TV mode: digits (Menus or Live TV keys) plus a D-pad for the menu that pops up. */
++@Composable
++fun SamsungNumberPadDialog(
++    sendRemoteKeyReport: (ByteArray) -> Unit,
++    sendKeyboardKeyReport: (ByteArray) -> Unit,
++    useEnterForSelection: Boolean,
++    onDismissRequest: () -> Unit,
++    modifier: Modifier = Modifier
++) {
++    val context = LocalContext.current
++    val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
++    var liveTvDigits by remember { mutableStateOf(prefs.getBoolean(KEY_LIVE_TV_DIGITS, false)) }
++    val setLiveTvDigits: (Boolean) -> Unit = {
++        liveTvDigits = it
++        prefs.edit().putBoolean(KEY_LIVE_TV_DIGITS, it).apply()
++    }
++    val sendDigit: (ByteArray) -> Unit = { report ->
++        sendKeyboardKeyReport(if (liveTvDigits) toKeypadDigit(report) else report)
++    }
++    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
++
++    TemplateDialog(
++        title = { TextLarge(text = stringResource(R.string.samsung_number_pad)) },
++        content = {
++            Column(
++                modifier = Modifier.verticalScroll(rememberScrollState()),
++                verticalArrangement = Arrangement.spacedBy(12.dp),
++                horizontalAlignment = Alignment.CenterHorizontally
++            ) {
++                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++                    FilterChip(
++                        selected = !liveTvDigits,
++                        onClick = { setLiveTvDigits(false) },
++                        label = { Text(stringResource(R.string.samsung_digits_menus)) }
++                    )
++                    FilterChip(
++                        selected = liveTvDigits,
++                        onClick = { setLiveTvDigits(true) },
++                        label = { Text(stringResource(R.string.samsung_digits_live_tv)) }
++                    )
++                }
++                TextSmall(
++                    text = stringResource(
++                        if (liveTvDigits) R.string.samsung_digits_live_tv_summary
++                        else R.string.samsung_digits_menus_summary
++                    )
++                )
++
++                if (landscape) {
++                    Row(
++                        horizontalArrangement = Arrangement.spacedBy(16.dp),
++                        verticalAlignment = Alignment.CenterVertically
++                    ) {
++                        DigitGrid(sendRemoteKeyReport, sendDigit, Modifier.weight(1f), rowHeight = 44.dp)
++                        RemoteDirectionalPadNavigation(
++                            sendRemoteKeyReport = sendRemoteKeyReport,
++                            sendKeyboardKeyReport = sendKeyboardKeyReport,
++                            useEnterForSelection = useEnterForSelection,
++                            modifier = Modifier.size(170.dp)
++                        )
++                    }
++                } else {
++                    DigitGrid(sendRemoteKeyReport, sendDigit, Modifier.fillMaxWidth(), rowHeight = 52.dp)
++                    RemoteDirectionalPadNavigation(
++                        sendRemoteKeyReport = sendRemoteKeyReport,
++                        sendKeyboardKeyReport = sendKeyboardKeyReport,
++                        useEnterForSelection = useEnterForSelection,
++                        modifier = Modifier.size(190.dp)
++                    )
++                }
++            }
++        },
++        modifier = modifier,
++        dismissButtonText = stringResource(R.string.close),
++        onDismissRequest = onDismissRequest
++    )
++}
++
++@Composable
++private fun DigitGrid(
++    sendRemoteKeyReport: (ByteArray) -> Unit,
++    sendDigit: (ByteArray) -> Unit,
++    modifier: Modifier,
++    rowHeight: Dp,
++    gap: Dp = 10.dp
++) {
++    val rows = listOf(
++        listOf(ChannelButtonProperties.Channel1Button, ChannelButtonProperties.Channel2Button, ChannelButtonProperties.Channel3Button),
++        listOf(ChannelButtonProperties.Channel4Button, ChannelButtonProperties.Channel5Button, ChannelButtonProperties.Channel6Button),
++        listOf(ChannelButtonProperties.Channel7Button, ChannelButtonProperties.Channel8Button, ChannelButtonProperties.Channel9Button)
++    )
++    val elevation = surfaceElevationHigh()
++    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(gap)) {
++        rows.forEach { row ->
++            Row(
++                modifier = Modifier.fillMaxWidth().height(rowHeight),
++                horizontalArrangement = Arrangement.spacedBy(gap)
++            ) {
++                row.forEach { digit ->
++                    ChannelSurfaceButton(
++                        properties = digit,
++                        sendKeyReport = sendDigit,
++                        modifier = Modifier.weight(1f).height(rowHeight),
++                        shape = CircleShape,
++                        elevation = elevation
++                    )
++                }
++            }
++        }
++        Row(
++            modifier = Modifier.fillMaxWidth().height(rowHeight),
++            horizontalArrangement = Arrangement.spacedBy(gap)
++        ) {
++            RemoteIconSurfaceButton(
++                properties = RemoteButtonProperties.ChannelDownButton,
++                sendKeyReport = sendRemoteKeyReport,
++                modifier = Modifier.weight(1f).height(rowHeight),
++                shape = CircleShape,
++                elevation = elevation
++            )
++            ChannelSurfaceButton(
++                properties = ChannelButtonProperties.Channel0Button,
++                sendKeyReport = sendDigit,
++                modifier = Modifier.weight(1f).height(rowHeight),
++                shape = CircleShape,
++                elevation = elevation
++            )
++            RemoteIconSurfaceButton(
++                properties = RemoteButtonProperties.ChannelUpButton,
++                sendKeyReport = sendRemoteKeyReport,
++                modifier = Modifier.weight(1f).height(rowHeight),
++                shape = CircleShape,
++                elevation = elevation
++            )
++        }
++    }
++}
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index b339c75..832a8e9 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -138,6 +138,10 @@
+     <string name="samsung_channel_list">Channel list</string>
+     <string name="samsung_settings">Settings</string>
+     <string name="samsung_number_pad">Number pad</string>
++    <string name="samsung_digits_menus">Menus</string>
++    <string name="samsung_digits_live_tv">Live TV</string>
++    <string name="samsung_digits_menus_summary">Digits for menus, apps and Developer Mode (12345).</string>
++    <string name="samsung_digits_live_tv_summary">Digits for typing channel numbers while watching live TV.</string>
+     <string name="samsung_f1">F1 (A / red, Power off on 2023 models)</string>
+     <string name="samsung_f2">F2 (B / green, quick menu on 2023 models)</string>
+     <string name="samsung_f3">F3 (C / yellow, Play/Pause on 2023 models)</string>
+-- 
+2.56.1
+
